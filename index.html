@@ -248,6 +248,63 @@ body.shake .wrap, body.shake #betrayalOverlay .betrayal-card{animation:betrayal-
 #svShieldOverlay{position:fixed;inset:0;z-index:58;display:flex;align-items:center;justify-content:center;padding:16px;background:radial-gradient(ellipse at center,rgba(40,60,70,.9),rgba(3,5,6,.97))}
 #svShieldOverlay[hidden]{display:none}
 body.shake #svShieldOverlay .betrayal-card{animation:betrayal-shake .8s cubic-bezier(.36,.07,.19,.97) both}
+/* Player profiles: the join dropdown, the records pages, the end-of-game card */
+.prof-dd{border:1px solid var(--brass-dim);background:var(--stone-2);margin-top:-12px}
+.prof-dd button{all:unset;box-sizing:border-box;display:flex;gap:12px;align-items:center;width:100%;padding:10px 12px;border-top:1px solid #2a312c;cursor:pointer}
+.prof-dd button:first-child{border-top:0}
+.prof-dd button[aria-pressed="true"]{background:rgba(201,163,92,.16);box-shadow:inset 3px 0 0 var(--brass)}
+.prof-dd button:focus-visible{outline:2px solid var(--parchment);outline-offset:-2px}
+.prof-dd img,.prof-dd .noimg{width:44px;height:58px;object-fit:cover;border:2px solid var(--brass-dim);flex:none;background:var(--oak);display:grid;place-items:center;font-family:var(--font-display);color:var(--brass)}
+.prof-dd .nm{font-family:var(--font-display);font-size:1.1rem;letter-spacing:.04em}
+.prof-dd .sub{font-size:.85rem;color:var(--ash)}
+.prof-dd .new{justify-content:center;color:var(--brass);font-family:var(--font-display);letter-spacing:.14em;font-size:.9rem;padding:14px}
+.prof-dd .hd{padding:8px 12px;font-size:.85rem;color:var(--ash);border-bottom:1px solid #2a312c}
+#recordsView{max-width:720px;margin:0 auto;display:flex;flex-direction:column;gap:18px;padding-top:8px}
+#recordsView .rec-top{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+#recordsView .kick{font-family:var(--font-display);letter-spacing:.22em;font-size:.78rem;color:var(--brass)}
+#recordsView h2{font-size:2rem}
+.rec-chips{display:flex;gap:8px;flex-wrap:wrap}
+.rec-chips button{all:unset;cursor:pointer;border:1px solid var(--brass-dim);padding:5px 11px;font-size:.8rem;color:var(--ash);font-family:var(--font-display);letter-spacing:.1em}
+.rec-chips button[aria-pressed="true"]{background:var(--brass);color:var(--stone);border-color:var(--brass)}
+.rec-chips button:focus-visible{outline:2px solid var(--parchment);outline-offset:2px}
+.rec-list{display:flex;flex-direction:column}
+.rec-row{all:unset;box-sizing:border-box;cursor:pointer;display:grid;grid-template-columns:30px 48px 1fr auto;gap:12px;align-items:center;padding:10px 4px;border-top:1px solid #2a312c}
+.rec-row:hover{background:rgba(201,163,92,.06)}
+.rec-row:focus-visible{outline:2px solid var(--parchment);outline-offset:-2px}
+.rec-row img,.rec-row .noimg,.rec-hero .noimg{width:48px;height:62px;object-fit:cover;border:2px solid var(--brass-dim);background:var(--oak);display:grid;place-items:center;font-family:var(--font-display);color:var(--brass)}
+.rec-row .rk{font-family:var(--font-display);color:var(--brass);font-size:1.1rem;text-align:center}
+.rec-row .nm{font-family:var(--font-display);font-size:1.15rem}
+.rec-row .sub{font-size:.82rem;color:var(--ash)}
+.rec-row .big{font-family:var(--font-display);font-size:1.4rem;text-align:right;line-height:1}
+.rec-row .big small{display:block;font-size:.68rem;color:var(--ash);letter-spacing:.12em;margin-top:3px}
+.rec-hero{display:flex;gap:16px;align-items:center}
+.rec-hero .frame{width:120px;flex:none;padding:6px;background:linear-gradient(145deg,#e1c27e,var(--brass) 30%,#6f5a31 60%,var(--brass) 85%)}
+.rec-hero .frame img{display:block;width:100%;aspect-ratio:3/4;object-fit:cover}
+.rec-hero .frame .noimg{width:100%;height:auto;aspect-ratio:3/4;border:0;font-size:2rem}
+.rec-sec{font-family:var(--font-display);letter-spacing:.2em;font-size:.8rem;color:var(--brass);border-bottom:1px solid var(--brass-dim);padding-bottom:4px;margin-top:6px}
+.rec-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+.rec-tile{border:1px solid #2f3631;background:var(--stone-2);padding:10px 12px}
+.rec-tile .v{font-family:var(--font-display);font-size:1.7rem;line-height:1}
+.rec-tile .l{font-size:.8rem;color:var(--ash);margin-top:4px}
+.rec-tile .tf{color:#9fc2a4}.rec-tile .tt{color:#e9a59f}
+.rec-bar{height:8px;background:#26302a;margin-top:8px}.rec-bar i{display:block;height:100%;background:var(--brass)}
+.rec-aw{display:flex;gap:8px;flex-wrap:wrap}.rec-aw span{border:1px solid var(--brass);color:var(--brass);padding:4px 10px;font-size:.88rem}
+.rec-hist .r{display:grid;grid-template-columns:72px 1fr auto;gap:8px;padding:8px 0;border-top:1px solid #2a312c;font-size:.92rem}
+.rec-hist .tf{color:#9fc2a4}.rec-hist .tt{color:#e9a59f}
+.rec-maint{border:1px dashed var(--brass-dim);padding:16px;display:flex;flex-direction:column;gap:14px}
+.rec-maint .line{display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end}
+.rec-maint .line .field{flex:1 1 200px}
+.rec-maint select{background:var(--stone-2);border:1px solid var(--brass-dim);color:var(--parchment);padding:11px 12px;font:inherit;width:100%}
+#myRecordOverlay{position:fixed;inset:0;z-index:58;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(5,7,6,.9)}
+#myRecordOverlay[hidden]{display:none}
+.myrec-card{max-width:420px;width:100%;border:1px solid var(--brass);background:var(--stone-2);padding:22px 20px;display:flex;flex-direction:column;gap:12px;text-align:center;align-items:center}
+.myrec-card .kicker{font-family:var(--font-display);letter-spacing:.22em;font-size:.8rem;color:var(--brass);text-transform:none}
+.myrec-card h3{margin:0;font-family:var(--font-display);font-weight:400;font-size:1.9rem}
+.myrec-card .frame{width:104px;padding:6px;background:linear-gradient(145deg,#e1c27e,var(--brass) 30%,#6f5a31 60%,var(--brass) 85%)}
+.myrec-card .frame img{display:block;width:100%;aspect-ratio:3/4;object-fit:cover}
+.myrec-delta{display:flex;flex-direction:column;gap:6px;width:100%;text-align:left}
+.myrec-delta div{display:flex;justify-content:space-between;gap:12px;border-top:1px solid #2a312c;padding-top:6px}
+.myrec-delta b{color:var(--brass);font-weight:600;text-align:right}
 #recruitOverlay{position:fixed;inset:0;z-index:61;display:flex;align-items:center;justify-content:center;padding:16px;background:radial-gradient(ellipse at center,rgba(90,10,10,.88),rgba(5,3,3,.97))}
 #recruitOverlay[hidden]{display:none}
 body.shake #recruitOverlay .betrayal-card{animation:betrayal-shake .8s cubic-bezier(.36,.07,.19,.97) both}
@@ -450,6 +507,9 @@ details.ghost-block > summary:focus-visible{outline:2px solid var(--parchment);o
   <div id="svShieldOverlay" hidden role="alertdialog" aria-modal="true" aria-labelledby="svShieldTitle">
     <div class="betrayal-card" id="svShieldCard"></div>
   </div>
+  <div id="myRecordOverlay" hidden role="dialog" aria-modal="true" aria-labelledby="myRecordTitle">
+    <div class="myrec-card" id="myRecordCard"></div>
+  </div>
   <div id="recruitOverlay" hidden role="alertdialog" aria-modal="true" aria-labelledby="recruitTitle">
     <div class="betrayal-card" id="recruitCard"></div>
   </div>
@@ -541,6 +601,7 @@ details.ghost-block > summary:focus-visible{outline:2px solid var(--parchment);o
         <label for="nameInput">Your name</label>
         <input id="nameInput" maxlength="28" required>
       </div>
+      <div id="profMatches" class="prof-dd" hidden></div>
       <p id="profileError" class="error" role="alert"></p>
       <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:center">
         <button class="btn solid" type="submit" id="saveBtn">Hang my portrait</button>
@@ -548,6 +609,9 @@ details.ghost-block > summary:focus-visible{outline:2px solid var(--parchment);o
       </div>
     </form>
   </section>
+
+  <!-- RECORDS: every player's career stats -->
+  <section id="recordsView" hidden></section>
 
   <!-- WALL -->
   <section id="wallView" hidden>
@@ -571,6 +635,7 @@ details.ghost-block > summary:focus-visible{outline:2px solid var(--parchment);o
       <div class="trial-actions">
         <button class="btn small" type="button" id="trialBulk">Add 8 sample players</button>
         <button class="btn small" type="button" id="trialJoin">Join as a player</button>
+        <button class="btn small" type="button" id="trialRecords">Open the trial records</button>
         <button class="btn small danger" type="button" id="trialClear">Clear the trial wall</button>
         <span id="trialClearConfirm" hidden class="confirm" style="flex-direction:row;gap:8px">Remove every trial player?
           <button class="btn small danger" type="button" id="trialClearYes">Yes, clear</button>
@@ -606,6 +671,7 @@ details.ghost-block > summary:focus-visible{outline:2px solid var(--parchment);o
 
     <div class="bar">
       <button class="link" type="button" id="editMeBtn" hidden>Edit my name or portrait</button>
+      <button class="link" type="button" id="myStatsBtn" hidden>My record</button>
       <button class="link" type="button" id="leaveBtn">Leave the castle</button>
     </div>
 
@@ -623,6 +689,8 @@ details.ghost-block > summary:focus-visible{outline:2px solid var(--parchment);o
         <div class="field"><label for="playerCode">Player code</label><input id="playerCode" maxlength="24" required spellcheck="false"></div>
         <div class="field"><label for="trialCode">Trial code</label><input id="trialCode" maxlength="24" required spellcheck="false"></div>
         <div class="field"><label for="screenCode">Community screen code</label><input id="screenCode" maxlength="24" required spellcheck="false"></div>
+        <div class="field"><label for="recordsCode">Records code</label><input id="recordsCode" maxlength="24" spellcheck="false" placeholder="Anyone can see every profile"></div>
+        <div class="field"><label for="recordsHostCode">Records-host code</label><input id="recordsHostCode" maxlength="24" spellcheck="false" placeholder="Rename, merge, delete profiles"></div>
         <div style="display:flex;align-items:flex-end"><button class="btn" type="submit">Save codes</button></div>
       </form>
       <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:center">
@@ -637,8 +705,8 @@ details.ghost-block > summary:focus-visible{outline:2px solid var(--parchment);o
 <div id="toast" class="toast" hidden></div>
 
 <script>
-const DEFAULT_CODES = { host: "", player: "", trial: "", screen: "" };
-const readCodes = d => ({ host: d.host || DEFAULT_CODES.host, player: d.player || DEFAULT_CODES.player, trial: d.trial || DEFAULT_CODES.trial, screen: d.screen || DEFAULT_CODES.screen });
+const DEFAULT_CODES = { host: "", player: "", trial: "", screen: "", records: "", recordsHost: "" };
+const readCodes = d => ({ host: d.host || DEFAULT_CODES.host, player: d.player || DEFAULT_CODES.player, trial: d.trial || DEFAULT_CODES.trial, screen: d.screen || DEFAULT_CODES.screen, records: d.records || "", recordsHost: d.recordsHost || "" });
 const $ = id => document.getElementById(id);
 const store = {
   get(k){ try { return localStorage.getItem(k); } catch(e){ return null; } },
@@ -658,6 +726,341 @@ let statusAt = {}, statusRoles = {}, myAllies = [], myRecruitedRound = null, myR
 let liveVote = null, liveVotes = {}, myLiveVote = null;     // voting
 let gbConfirm = null, revealed = false, hideRoles = false;  // local UI state
 let msgOpen = false;   // the Turret's "secret message" gate, kept apart from the role card
+/* ---------- player profiles: a career record for every name, across games ----------
+   A profile is its own record (profiles/{id}); the name is only a label, so two people can both be "Maya".
+   Players pick their profile when they join. Only the host's device (or the records host) ever writes profiles:
+   at the end of each game the host adds that game's results to everyone's record.
+   Trial games use a separate set of trial profiles kept on this device only. */
+let profilesCache = {}, profilesSub = null, liveProfileSummary = null;
+let pickedProfile = null, photoFromProfile = false;
+let recState = { view: "list", id: null, sort: "winrate", q: "", from: null };
+let profilesUpdating = false;
+const TRIAL_PROFILES_KEY = "traitors.trialProfiles", TRIAL_SUMMARY_KEY = "traitors.trialProfileSummary";
+const PROFILE_NUMS = ["games","wins","fGames","fWins","tGames","tWins","recruited","murdered","banished","culled","revived","firePit","fpWins","cast","tvotes","received","svGot","svPicked","shieldSaves","murderPicks","closeCalls"];
+const nameKey = s => String(s || "").trim().toLowerCase().replace(/\s+/g, " ");
+const recordsRole = () => role === "records" || role === "recordsHost";
+const canMaintain = () => role === "recordsHost" || (isTrial() && recState.from === "trial");
+function trialProfiles(){ try { return JSON.parse(store.get(TRIAL_PROFILES_KEY) || "{}") || {}; } catch(_){ return {}; } }
+function saveTrialProfiles(m){ try { localStorage.setItem(TRIAL_PROFILES_KEY, JSON.stringify(m)); } catch(_){ toast("Trial profiles are too big to keep on this device"); } }
+function blankProfile(name, photo){
+  const p = { name, key: nameKey(name), photo: photo || null, createdAt: Date.now(), lastPlayed: null, awards: {}, history: [], gamesDone: [] };
+  PROFILE_NUMS.forEach(k => p[k] = 0); return p;
+}
+const newProfileId = () => "p" + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+const liveProfiles = () => Object.entries(profilesCache).filter(([, p]) => p && !p.mergedInto);
+function resolveProfile(id){ let k = 0; while (id && profilesCache[id] && profilesCache[id].mergedInto && k++ < 10) id = profilesCache[id].mergedInto; return profilesCache[id] ? id : null; }
+async function loadProfiles(){
+  if (isTrial()){ profilesCache = trialProfiles(); return profilesCache; }
+  if (!db) return profilesCache;
+  try { const q = await db.collection("profiles").get(); const m = {}; q.docs.forEach(d => { if (d.exists) m[d.id] = d.data(); }); profilesCache = m; } catch(_){}
+  return profilesCache;
+}
+function watchProfiles(){
+  if (isTrial()){ profilesCache = trialProfiles(); return; }
+  if (profilesSub || !db) return;
+  profilesSub = db.collection("profiles").onSnapshot(q => {
+    const m = {}; q.docs.forEach(d => { if (d.exists) m[d.id] = d.data(); }); profilesCache = m;
+    if (!$("recordsView").hidden) renderRecords();
+  }, () => { if (!$("recordsView").hidden) renderRecords("The records couldn't be loaded. Check the Firebase rules are published."); });
+}
+async function putProfile(id, data){
+  if (isTrial()){ const m = trialProfiles(); m[id] = data; saveTrialProfiles(m); profilesCache = m; return; }
+  await db.doc("profiles/" + id).set(data); profilesCache[id] = data;
+}
+async function dropProfile(id){
+  if (isTrial()){ const m = trialProfiles(); delete m[id]; saveTrialProfiles(m); profilesCache = m; return; }
+  await db.doc("profiles/" + id).delete(); delete profilesCache[id];
+}
+const fmtDate = t => t ? new Date(t).toLocaleDateString(undefined, { month: "short", day: "numeric" }) : "never";
+const fmtMonth = t => t ? new Date(t).toLocaleDateString(undefined, { month: "short", year: "numeric" }) : "";
+const pct = (a, b) => b ? Math.round(a / b * 100) : 0;
+const thumb = (p, cls) => p && p.photo ? `<img alt="" src="${p.photo}"${cls ? ` class="${cls}"` : ""}>` : `<span class="noimg">${escapeHtml(initials(p ? p.name : "?"))}</span>`;
+
+/* --- the join dropdown --- */
+// "Maya R." still finds the profile called "Maya".
+const profileNameFits = (pr, name) => { const k = nameKey(name), pk = pr.key || nameKey(pr.name); return pk === k || k.startsWith(pk + " "); };
+function profileMatches(name){
+  const k = nameKey(name); if (k.length < 3) return [];
+  return liveProfiles().filter(([, pr]) => { const pk = pr.key || nameKey(pr.name); return pk.startsWith(k) || profileNameFits(pr, name); })
+    .sort((a, b) => (profileNameFits(b[1], name) - profileNameFits(a[1], name)) || ((b[1].lastPlayed || 0) - (a[1].lastPlayed || 0))).slice(0, 6);
+}
+function renderProfileMatches(){
+  const box = $("profMatches"), name = $("nameInput").value, list = profileMatches(name);
+  if (pickedProfile && pickedProfile !== "new" && !list.some(([id]) => id === pickedProfile)){
+    if (photoFromProfile){ photoData = null; photoFromProfile = false; paintPreview(); }
+    pickedProfile = null;
+  }
+  if (!list.length){ box.hidden = true; box.innerHTML = ""; if (pickedProfile === "new") pickedProfile = null; return; }
+  box.hidden = false;
+  box.innerHTML = `<div class="hd">Played before? Tap your portrait.</div>` + list.map(([id, pr]) =>
+    `<button type="button" data-prof="${id}" aria-pressed="${pickedProfile === id}">${thumb(pr)}<span><span class="nm">${escapeHtml(pr.name)}</span><br><span class="sub">${pr.games || 0} ${pr.games === 1 ? "game" : "games"} · last played ${fmtDate(pr.lastPlayed)}</span></span></button>`).join("")
+    + `<button type="button" class="new" data-prof="new" aria-pressed="${pickedProfile === "new"}">I'm new: create a profile</button>`;
+}
+$("profMatches").addEventListener("click", e => {
+  const b = e.target.closest("[data-prof]"); if (!b) return;
+  const id = b.dataset.prof; $("profileError").textContent = "";
+  if (id === "new"){ if (photoFromProfile){ photoData = null; photoFromProfile = false; paintPreview(); } pickedProfile = "new"; }
+  else {
+    pickedProfile = id; const pr = profilesCache[id];
+    if (pr && pr.photo && (!photoData || photoFromProfile)){ photoData = pr.photo; photoFromProfile = true; paintPreview(); }
+  }
+  renderProfileMatches();
+});
+
+/* --- the end of a game: add it to everyone's record (host only) --- */
+function gameFates(plan){
+  const s = statsNow(), ev = s.events || [], start = s.startRoles || {};
+  let alive = Object.keys(start).length || allPlayers().length;
+  const out = {}; const get = id => out[id] || (out[id] = { elims: [], revived: 0, recruited: false, shieldSaves: 0 });
+  let fp = null;
+  ev.forEach(e => {
+    if (e.type === "elim"){ get(e.id).elims.push({ state: e.state, role: e.role, at: alive }); alive--; }
+    else if (e.type === "revive"){ get(e.id).revived++; alive++; }
+    else if (e.type === "night" && e.kind === "recruit" && e.id) get(e.id).recruited = true;
+    else if (e.type === "night" && e.kind === "shielded" && e.id) get(e.id).shieldSaves++;
+    else if (e.type === "firepit" && !fp) fp = { players: e.players || [], n: (e.players || []).length };
+  });
+  const st = allStatus();
+  Object.keys(plan.allRoles).forEach(id => {
+    const f = get(id), last = f.elims[f.elims.length - 1];
+    f.firePit = !!(fp && fp.players.includes(id));
+    f.end = !st[id];
+    if (f.end) f.fate = f.firePit ? "reached the end" : "survived";
+    else if (!last) f.fate = st[id] === "murdered" ? "murdered" : "banished";
+    else if (last.state === "murdered") f.fate = (last.role === "traitor" ? "culled at " : "murdered at ") + last.at;
+    else f.fate = f.firePit && last.at <= fp.n ? "banished at the Fire Pit" : "banished at " + last.at;
+  });
+  return out;
+}
+async function updateProfilesAtEnd(plan, awards){
+  const gid = String(gameState().startedAt || "");
+  if (!gid || profilesUpdating) return;
+  const prev = isTrial() ? readTrialSummary() : liveProfileSummary;
+  if (prev && prev.gameId === gid) return;
+  profilesUpdating = true;
+  try {
+    await loadProfiles();
+    const s = statsNow(), start = s.startRoles || {}, fates = gameFates(plan), now = Date.now();
+    const num = (k, id) => ((s[k] || {})[id] || 0);
+    const summary = { gameId: gid, at: now, winner: plan.winner, players: {} };
+    const people = allPlayers().filter(p => plan.allRoles[p.id] && (isTrial() || !p.bot));
+    for (const p of people){
+      const id = p.id, fin = plan.allRoles[id], fate = fates[id] || { elims: [], revived: 0 };
+      let pid = resolveProfile(p.profileId);
+      // Trial sample players link to a trial profile with their exact name.
+      if (!pid && isTrial() && id !== TRIAL_ME){ const hit = liveProfiles().find(([, pr]) => pr.key === nameKey(p.name)); if (hit) pid = hit[0]; }
+      const fresh = !pid;
+      if (fresh) pid = newProfileId();
+      const pr = fresh ? blankProfile(p.name, p.photo) : JSON.parse(JSON.stringify(profilesCache[pid]));
+      PROFILE_NUMS.forEach(k => pr[k] = pr[k] || 0); pr.awards = pr.awards || {}; pr.history = pr.history || []; pr.gamesDone = pr.gamesDone || [];
+      if (pr.gamesDone.includes(gid)) continue;
+      const before = { games: pr.games, wins: pr.wins, cast: pr.cast, tvotes: pr.tvotes };
+      const traitor = fin === "traitor", won = (plan.winner === "traitors") === traitor;
+      const recruited = !!fate.recruited || ((start[id] || fin) === "faithful" && traitor && !fate.revived);
+      const myAwards = (awards || []).filter(a => (a.ids || []).includes(id)).map(a => a.title);
+      pr.games++; if (won) pr.wins++;
+      if (traitor){ pr.tGames++; if (won) pr.tWins++; } else { pr.fGames++; if (won) pr.fWins++; }
+      if (recruited) pr.recruited++;
+      fate.elims.forEach(e => { if (e.state === "murdered"){ if (e.role === "traitor") pr.culled++; else pr.murdered++; } else pr.banished++; });
+      pr.revived += fate.revived || 0;
+      if (fate.firePit){ pr.firePit++; if (fate.end && won) pr.fpWins++; }
+      pr.cast += num("cast", id); pr.tvotes += num("traitorVotes", id); pr.received += num("received", id);
+      pr.svGot += num("svGot", id); pr.svPicked += num("svPicked", id); pr.murderPicks += num("murderPicks", id); pr.closeCalls += num("closeCalls", id);
+      pr.shieldSaves += fate.shieldSaves || 0;
+      myAwards.forEach(t => pr.awards[t] = (pr.awards[t] || 0) + 1);
+      pr.history.unshift({ at: now, role: fin, recruited, fate: fate.fate || "", won });
+      pr.history = pr.history.slice(0, 30);
+      pr.gamesDone = pr.gamesDone.concat([gid]).slice(-100);
+      pr.lastPlayed = now;
+      if (p.photo) pr.photo = p.photo;
+      await putProfile(pid, pr);
+      if (fresh || pid !== p.profileId){
+        if (isTrial()){ p.profileId = pid; saveTrial(); }
+        else await db.doc("players/" + id).update({ profileId: pid }).catch(() => {});
+      }
+      summary.players[id] = { profileId: pid, name: pr.name, won, role: fin, before, after: { games: pr.games, wins: pr.wins, cast: pr.cast, tvotes: pr.tvotes }, awards: myAwards };
+    }
+    if (isTrial()) { try { localStorage.setItem(TRIAL_SUMMARY_KEY, JSON.stringify(summary)); } catch(_){} }
+    else await db.doc("game/profiles").set(summary);
+    renderMyRecord();
+  } finally { profilesUpdating = false; }
+}
+function readTrialSummary(){ try { return JSON.parse(store.get(TRIAL_SUMMARY_KEY) || "null"); } catch(_){ return null; } }
+
+/* --- each player's "your record is updated" card --- */
+function renderMyRecord(){
+  const ov = $("myRecordOverlay"); if (!ov) return;
+  const sum = isTrial() ? readTrialSummary() : liveProfileSummary;
+  const mine = sum && sum.players ? sum.players[myId()] : null;
+  const f = fireState();
+  const finished = !gameState().started || (f && f.winner && (f.awardsBoard || !(f.awards || []).length));
+  const seen = sum && store.get("traitors.recordSeen." + sum.gameId);
+  const show = !!(mine && isPlayerView() && finished && !seen && $("recordsView").hidden);
+  if (!show){ ov.hidden = true; return; }
+  const key = sum.gameId + "|" + JSON.stringify(mine);
+  if (!ov.hidden && ov.dataset.key === key) return;
+  ov.dataset.key = key;
+  const b = mine.before, a = mine.after, me_ = allPlayers().find(p => p.id === myId());
+  const det = (x) => x.cast ? pct(x.tvotes, x.cast) + "%" : "—";
+  const photo = (profilesCache[mine.profileId] || {}).photo || (me_ && me_.photo);
+  $("myRecordCard").innerHTML = `<span class="kicker">The game is over</span>
+    ${photo ? `<div class="frame"><img alt="" src="${photo}"></div>` : ""}
+    <h3 id="myRecordTitle">Your record is updated</h3>
+    <div class="myrec-delta">
+      <div><span>Games</span><b>${b.games} → ${a.games}</b></div>
+      <div><span>Result</span><b>${mine.won ? "Won" : "Lost"} as ${mine.role === "traitor" ? "a Traitor" : "Faithful"}</b></div>
+      ${a.cast ? `<div><span>Detective</span><b>${det(b)} → ${det(a)}</b></div>` : ""}
+      ${(mine.awards || []).length ? `<div><span>${mine.awards.length === 1 ? "New award" : "New awards"}</span><b>${mine.awards.map(escapeHtml).join(", ")}</b></div>` : ""}
+    </div>
+    <button class="btn solid" type="button" data-myrec="open" style="width:100%">See my stats</button>
+    <button class="link" type="button" data-myrec="close">Close</button>`;
+  ov.hidden = false;
+}
+$("myRecordOverlay").addEventListener("click", e => {
+  const b = e.target.closest("[data-myrec]"); if (!b) return;
+  const sum = isTrial() ? readTrialSummary() : liveProfileSummary;
+  if (sum) store.set("traitors.recordSeen." + sum.gameId, "1");
+  $("myRecordOverlay").hidden = true;
+  if (b.dataset.myrec === "open"){ const mine = sum && sum.players[myId()]; if (mine) openMyRecord(mine.profileId); }
+});
+async function openMyRecord(pid){
+  await loadProfiles();
+  recState = { view: "detail", id: resolveProfile(pid) || pid, sort: "winrate", q: "", from: "player" };
+  show("recordsView"); renderRecords();
+}
+
+/* --- the records pages --- */
+function enterRecords(){
+  setScreenMode(false);
+  $("trialPanel").hidden = true; $("hostPanel").hidden = true;
+  if (!recState.from || recState.from === "player") recState = { view: "list", id: null, sort: "winrate", q: "", from: isTrial() ? "trial" : "records" };
+  watchProfiles();
+  show("recordsView"); renderRecords();
+}
+const SORTS = [
+  ["winrate", "Win rate", p => p.games ? p.wins / p.games : -1, p => p.games ? pct(p.wins, p.games) + "%" : "—", "WON"],
+  ["games", "Games", p => p.games || 0, p => String(p.games || 0), "GAMES"],
+  ["detective", "Detective", p => p.cast ? p.tvotes / p.cast : -1, p => p.cast ? pct(p.tvotes, p.cast) + "%" : "—", "ON TRAITORS"],
+  ["twins", "Traitor wins", p => p.tWins || 0, p => String(p.tWins || 0), "TRAITOR WINS"],
+  ["awards", "Awards", p => Object.values(p.awards || {}).reduce((a, b) => a + b, 0), p => String(Object.values(p.awards || {}).reduce((a, b) => a + b, 0)), "AWARDS"]
+];
+function renderRecords(err){
+  const el = $("recordsView"); if (!el || el.hidden) return;
+  if (recState.view === "detail" && profilesCache[recState.id]){ renderRecordDetail(el); return; }
+  if (recState.from === "player"){ show("wallView"); renderWall(); return; }
+  const sort = SORTS.find(x => x[0] === recState.sort) || SORTS[0];
+  const q = nameKey(recState.q);
+  // Win rate and detective rate only rank players with 3 or more games; everyone else follows them.
+  const rateSort = sort[0] === "winrate" || sort[0] === "detective", ranked = p => (p.games || 0) >= 3 ? 1 : 0;
+  const list = liveProfiles().filter(([, p]) => !q || (p.key || nameKey(p.name)).includes(q))
+    .sort((a, b) => (rateSort ? (ranked(b[1]) - ranked(a[1])) : 0) || (sort[2](b[1]) - sort[2](a[1])) || ((b[1].games || 0) - (a[1].games || 0)) || String(a[1].name).localeCompare(String(b[1].name)));
+  const counts = {}; liveProfiles().forEach(([, p]) => { const k = p.key || nameKey(p.name); counts[k] = (counts[k] || 0) + 1; });
+  const back = recState.from === "trial" ? `<button class="link" type="button" data-rec="trial-back">Back to the trial</button>` : `<button class="link" type="button" data-rec="leave">Leave the records</button>`;
+  el.innerHTML = `<div class="rec-top"><span class="kick">${isTrial() ? "Trial records · this device only" : role === "recordsHost" ? "The records · records host" : "The records"}</span>${back}</div>
+    <h2 class="display">Every player</h2>
+    ${err ? `<p class="error">${escapeHtml(err)}</p>` : ""}
+    <div class="field"><label for="recSearch">Search</label><input id="recSearch" placeholder="A name" value="${escapeHtml(recState.q)}"></div>
+    <div class="rec-chips" role="group" aria-label="Rank by">${SORTS.map(x => `<button type="button" data-sort="${x[0]}" aria-pressed="${x[0] === sort[0]}">${x[1]}</button>`).join("")}</div>
+    ${rateSort ? `<p class="muted" style="margin:0;font-size:.88rem">Ranked once a player has 3 games. Newer players are listed after them.</p>` : ""}
+    <div class="rec-list">${list.length ? list.map(([id, p], i) => {
+      const k = p.key || nameKey(p.name);
+      const sub = `${p.games || 0} ${p.games === 1 ? "game" : "games"} · ${p.wins || 0} ${p.wins === 1 ? "win" : "wins"}${counts[k] > 1 ? " · last played " + fmtDate(p.lastPlayed) : ""}`;
+      return `<button type="button" class="rec-row" data-open="${id}"><span class="rk">${!rateSort || ranked(p) ? i + 1 : "·"}</span>${thumb(p)}<span><span class="nm">${escapeHtml(p.name)}</span><br><span class="sub">${sub}</span></span><span class="big">${sort[3](p)}<small>${sort[4]}</small></span></button>`;
+    }).join("") : `<p class="muted">${liveProfiles().length ? "No profile matches that name." : "No profiles yet. They're created at the end of each game."}</p>`}</div>`;
+  const inp = $("recSearch");
+  inp.addEventListener("input", () => { recState.q = inp.value; const pos = inp.selectionStart; renderRecords(); const n = $("recSearch"); n.focus(); try { n.setSelectionRange(pos, pos); } catch(_){} });
+}
+function renderRecordDetail(el){
+  const id = recState.id, p = profilesCache[id];
+  const n = k => p[k] || 0, aw = Object.entries(p.awards || {}).sort((a, b) => b[1] - a[1]);
+  const tile = (v, l, cls) => `<div class="rec-tile"><div class="v ${cls || ""}">${v}</div><div class="l">${l}</div></div>`;
+  const back = recState.from === "player" ? `<button class="link" type="button" data-rec="wall">Back to the game</button>` : `<button class="link" type="button" data-rec="list">All players</button>`;
+  const others = liveProfiles().filter(([oid]) => oid !== id).sort((a, b) => String(a[1].name).localeCompare(String(b[1].name)));
+  el.innerHTML = `<div class="rec-top"><span class="kick">The records · Player</span>${back}</div>
+    <div class="rec-hero"><div class="frame">${thumb(p)}</div><div><h2 class="display">${escapeHtml(p.name)}</h2>
+      <p class="muted" style="margin:4px 0 0">${n("games")} ${n("games") === 1 ? "game" : "games"}${p.createdAt ? " since " + fmtMonth(p.createdAt) : ""}<br>Last played ${fmtDate(p.lastPlayed)}</p></div></div>
+    <div class="rec-sec">RECORD</div>
+    <div class="rec-grid">${tile(n("wins"), "Wins · " + pct(n("wins"), n("games")) + "%")}${tile(n("tGames"), "Times a Traitor" + (n("recruited") ? ` (${n("recruited")} recruited)` : ""))}
+      ${tile(n("fWins") + " / " + n("fGames"), "Wins as Faithful", "tf")}${tile(n("tWins") + " / " + n("tGames"), "Wins as Traitor", "tt")}</div>
+    <div class="rec-sec">DETECTIVE</div>
+    <div class="rec-tile"><div class="v">${n("cast") ? pct(n("tvotes"), n("cast")) + "%" : "—"}</div><div class="l">${n("cast") ? `of their banishment votes hit a Traitor (${n("tvotes")} of ${n("cast")})` : "No banishment votes yet"}</div><div class="rec-bar"><i style="width:${pct(n("tvotes"), n("cast"))}%"></i></div></div>
+    <div class="rec-sec">HOW THEIR GAMES ENDED</div>
+    <div class="rec-grid">${tile(n("murdered"), "Murdered")}${tile(n("banished"), "Banished")}${tile(n("firePit"), "Reached the Fire Pit")}${tile(n("revived"), "Revived")}${n("culled") ? tile(n("culled"), "Culled by their own Traitors") : ""}</div>
+    <div class="rec-sec">SHIELDS &amp; TRAITOR WORK</div>
+    <div class="rec-grid">${tile(n("svGot"), "Shield votes received")}${tile(n("shieldSaves"), "Saved by a shield")}${tile(n("murderPicks"), "Murders picked as a Traitor")}${tile(n("closeCalls"), "Tie revotes survived")}</div>
+    <div class="rec-sec">AWARDS</div>
+    <div class="rec-aw">${aw.length ? aw.map(([t, c]) => `<span>${escapeHtml(t)}${c > 1 ? " ×" + c : ""}</span>`).join("") : `<p class="muted" style="margin:0">None yet</p>`}</div>
+    <div class="rec-sec">RECENT GAMES</div>
+    <div class="rec-hist">${(p.history || []).length ? p.history.slice(0, 10).map(h => `<div class="r"><span class="muted">${fmtDate(h.at)}</span><span class="${h.role === "traitor" ? "tt" : "tf"}">${h.role === "traitor" ? (h.recruited ? "Traitor (recruited)" : "Traitor") : "Faithful"}${h.fate ? " · " + escapeHtml(h.fate) : ""}</span>${h.won ? "<b>Won</b>" : `<span class="muted">Lost</span>`}</div>`).join("") : `<p class="muted" style="margin:0">No games yet</p>`}</div>
+    ${canMaintain() ? `<div class="rec-sec">PROFILE MAINTENANCE</div>
+    <div class="rec-maint">
+      <form class="line" data-maint="rename"><div class="field"><label for="mtName">Name</label><input id="mtName" maxlength="28" value="${escapeHtml(p.name)}"></div><button class="btn small" type="submit">Rename</button></form>
+      <div class="line"><div class="field"><label for="mtPhoto">Portrait</label><input id="mtPhoto" type="file" accept="image/*"></div></div>
+      <form class="line" data-maint="merge"><div class="field"><label for="mtMerge">Merge this profile into</label><select id="mtMerge"><option value="">Choose a profile…</option>${others.map(([oid, o]) => `<option value="${oid}">${escapeHtml(o.name)} · ${o.games || 0} games · last played ${fmtDate(o.lastPlayed)}</option>`).join("")}</select></div><button class="btn small" type="submit">Merge</button></form>
+      <p class="muted" style="margin:0;font-size:.88rem">Merging adds all of ${escapeHtml(p.name)}'s games and awards to the profile you choose, then removes this one.</p>
+      <div class="line" id="mtConfirm"></div>
+      <div class="line"><button class="btn small danger" type="button" data-rec="delete">Delete this profile</button></div>
+    </div>` : ""}`;
+  if (canMaintain()){
+    $("mtPhoto").addEventListener("change", async e => {
+      const f = e.target.files && e.target.files[0]; if (!f) return;
+      try { const ph = await toPortrait(f); await putProfile(id, { ...profilesCache[id], photo: ph }); toast("Portrait updated"); renderRecords(); }
+      catch(_){ toast("That photo couldn't be saved. Try again."); }
+    });
+  }
+}
+function mergeProfiles(src, dst){
+  const a = profilesCache[src], b = JSON.parse(JSON.stringify(profilesCache[dst]));
+  PROFILE_NUMS.forEach(k => b[k] = (b[k] || 0) + (a[k] || 0));
+  b.awards = b.awards || {}; Object.entries(a.awards || {}).forEach(([t, c]) => b.awards[t] = (b.awards[t] || 0) + c);
+  b.history = (b.history || []).concat(a.history || []).sort((x, y) => y.at - x.at).slice(0, 30);
+  b.gamesDone = Array.from(new Set((b.gamesDone || []).concat(a.gamesDone || []))).slice(-100);
+  b.createdAt = Math.min(b.createdAt || Infinity, a.createdAt || Infinity); if (!isFinite(b.createdAt)) b.createdAt = Date.now();
+  b.lastPlayed = Math.max(b.lastPlayed || 0, a.lastPlayed || 0) || null;
+  if (!b.photo) b.photo = a.photo || null;
+  return b;
+}
+$("recordsView").addEventListener("click", async e => {
+  const sortB = e.target.closest("[data-sort]"); if (sortB){ recState.sort = sortB.dataset.sort; renderRecords(); return; }
+  const open = e.target.closest("[data-open]"); if (open){ recState.view = "detail"; recState.id = open.dataset.open; renderRecords(); window.scrollTo(0, 0); return; }
+  const b = e.target.closest("[data-rec]"); if (!b) return;
+  const a = b.dataset.rec;
+  if (a === "list"){ recState.view = "list"; recState.id = null; renderRecords(); window.scrollTo(0, 0); }
+  else if (a === "wall"){ recState = { view: "list", id: null, sort: "winrate", q: "", from: null }; show("wallView"); renderWall(); }
+  else if (a === "leave") leaveCastle();
+  else if (a === "trial-back"){ recState = { view: "list", id: null, sort: "winrate", q: "", from: null }; enterTrial(); }
+  else if (a === "delete"){
+    $("mtConfirm").innerHTML = `<span>Delete ${escapeHtml(profilesCache[recState.id].name)} and every game on their record? This can't be undone.</span><button class="btn small danger" type="button" data-rec="delete-yes">Yes, delete</button><button class="link" type="button" data-rec="cancel">Cancel</button>`;
+  }
+  else if (a === "cancel") $("mtConfirm").innerHTML = "";
+  else if (a === "delete-yes"){
+    try { await dropProfile(recState.id); toast("Profile deleted"); recState.view = "list"; recState.id = null; renderRecords(); }
+    catch(_){ toast("That profile couldn't be deleted. Try again."); }
+  }
+  else if (a === "merge-yes"){
+    const src = recState.id, dst = b.dataset.to; if (!profilesCache[dst]) return;
+    try {
+      await putProfile(dst, mergeProfiles(src, dst));
+      // The old profile becomes a pointer, so a player still linked to it lands on the merged record next game.
+      await putProfile(src, { mergedInto: dst, name: profilesCache[src].name, key: profilesCache[src].key || nameKey(profilesCache[src].name), mergedAt: Date.now() });
+      toast("Profiles merged"); recState.id = dst; renderRecords();
+    } catch(_){ toast("The merge didn't save. Try again."); }
+  }
+});
+$("recordsView").addEventListener("submit", async e => {
+  const f = e.target.closest("[data-maint]"); if (!f) return;
+  e.preventDefault();
+  const id = recState.id, p = profilesCache[id]; if (!p) return;
+  if (f.dataset.maint === "rename"){
+    const name = $("mtName").value.trim().replace(/\s+/g, " ");
+    if (!name){ toast("Enter a name"); return; }
+    try { await putProfile(id, { ...p, name, key: nameKey(name) }); toast("Renamed"); renderRecords(); } catch(_){ toast("That didn't save. Try again."); }
+  } else if (f.dataset.maint === "merge"){
+    const to = $("mtMerge").value; if (!to){ toast("Choose the profile to merge into"); return; }
+    $("mtConfirm").innerHTML = `<span>Merge ${escapeHtml(p.name)} into ${escapeHtml(profilesCache[to].name)}? This profile will be removed.</span><button class="btn small danger" type="button" data-rec="merge-yes" data-to="${to}">Yes, merge</button><button class="link" type="button" data-rec="cancel">Cancel</button>`;
+  }
+});
+
 // The role card and secret message close by themselves whenever a new event begins.
 let eventSigLast = null;
 function eventSig(){
@@ -676,7 +1079,7 @@ function closeOnNewEvent(){
 }
 
 function show(view){
-  for (const v of ["gate","profile","wallView"]) $(v).hidden = v !== view;
+  for (const v of ["gate","profile","wallView","recordsView"]) $(v).hidden = v !== view;
   try { renderAnnounce(); } catch(_){}
   window.scrollTo(0,0);
 }
@@ -709,10 +1112,11 @@ async function boot(){
     memberKind = mem.exists ? mem.data().kind : null;
   } catch(e){ console.error("Database read failed", e); gateUnavailable("db", (e && e.code) || (e && e.message) || ""); return; }
   if (needsSetup){ showSetup(); return; }
-  const allowed = { host: isOwner, player: memberKind === "player", screen: memberKind === "screen" || isOwner, trial: true };
+  const allowed = { host: isOwner, player: memberKind === "player", screen: memberKind === "screen" || isOwner, trial: true, records: memberKind === "records", recordsHost: memberKind === "recordsHost" };
   if (role && role !== "trial" && !allowed[role]){ role = null; store.del("traitors.role"); }
-  if (isOwner || memberKind) startSubs();
-  if (role === "host") enterHost();
+  if (isOwner || (memberKind && memberKind !== "records" && memberKind !== "recordsHost")) startSubs();
+  if (role === "records" || role === "recordsHost") enterRecords();
+  else if (role === "host") enterHost();
   else if (role === "player") routePlayer();
   else if (role === "screen") enterScreen();
 }
@@ -782,6 +1186,7 @@ function startSubs(){
   db.doc("game/break").onSnapshot(s => { liveBreak = s.exists ? s.data() : null; renderBreak(); }, ()=>{});
   db.doc("game/chart").onSnapshot(s => { liveChartShow = s.exists ? s.data() : null; renderChart(); renderFire(true); }, ()=>{});
   db.doc("game/svote").onSnapshot(s => { liveSvote = s.exists ? s.data() : null; renderShieldVote(true); }, ()=>{});
+  db.doc("game/profiles").onSnapshot(s => { liveProfileSummary = s.exists ? s.data() : null; renderMyRecord(); }, ()=>{});
   db.doc("settings/screen").onSnapshot(s => { screenSetting = s.exists ? s.data() : null; renderWall(); }, ()=>{});
   db.doc("settings/party").onSnapshot(s => { partySetting = s.exists ? s.data() : null; renderWall(); }, ()=>{});
   db.doc("settings/ghost").onSnapshot(s => { ghostSetting = s.exists ? s.data() : null; renderWall(); }, ()=>{});
@@ -795,7 +1200,7 @@ function startSubs(){
   if (isOwner){
     db.doc("private/codes").onSnapshot(s => {
       if (s.exists) codes = readCodes(s.data());
-      if (role === "host"){ $("hostCode").value ||= codes.host; $("playerCode").value ||= codes.player; $("trialCode").value ||= codes.trial; $("screenCode").value ||= codes.screen; }
+      if (role === "host"){ $("hostCode").value ||= codes.host; $("playerCode").value ||= codes.player; $("trialCode").value ||= codes.trial; $("screenCode").value ||= codes.screen; $("recordsCode").value ||= codes.records; $("recordsHostCode").value ||= codes.recordsHost; }
     }, ()=>{});
   }
   db.collection("players").onSnapshot(s => {
@@ -981,6 +1386,9 @@ function renderBackToHost(){ $("backToHost").hidden = !hostAsPlayer(); }
 $("backToHost").addEventListener("click", () => { hostPlayView = false; stageKey = ""; renderWall(); window.scrollTo(0, 0); });
 function renderGameBar(){
   renderBackToHost();
+  { const mine = isPlayerView() ? allPlayers().find(p => p.id === myId()) : null;
+    $("myStatsBtn").hidden = !(mine && mine.profileId && !gameState().started); }
+  renderMyRecord();
   const bar = $("gameBar");
   const host = isHostView();
   const player = isPlayerView();
@@ -1094,6 +1502,10 @@ $("gateForm").addEventListener("submit", async e => {
       memberKind = "screen"; startSubs(); role = "screen"; store.set("traitors.role","screen"); enterScreen();
     } else if (await tryWrite("members/"+me, { kind: "trial", code: c, at: Date.now() })){
       memberKind = memberKind || "trial"; role = "trial"; store.set("traitors.role","trial"); enterTrial();
+    } else if (await tryWrite("members/"+me, { kind: "records", code: c, at: Date.now() })){
+      memberKind = "records"; role = "records"; store.set("traitors.role","records"); enterRecords();
+    } else if (await tryWrite("members/"+me, { kind: "recordsHost", code: c, at: Date.now() })){
+      memberKind = "recordsHost"; role = "recordsHost"; store.set("traitors.role","recordsHost"); enterRecords();
     } else {
       $("gateError").textContent = "That code isn't right. Check with your host and try again.";
     }
@@ -1121,6 +1533,7 @@ function enterHost(){
   $("wallSub").textContent = "You are hosting. Only you can see the controls under each portrait.";
   paintHostThumb();
   $("hostCode").value = codes.host; $("playerCode").value = codes.player; $("trialCode").value = codes.trial; $("screenCode").value = codes.screen;
+  $("recordsCode").value = codes.records || ""; $("recordsHostCode").value = codes.recordsHost || "";
   show("wallView"); renderWall();
 }
 async function routePlayer(){
@@ -1284,7 +1697,9 @@ async function openProfile(){
   if (!mine && !isTrial() && db && me){ try { const s = await db.doc("players/"+me).get(); if (s.exists) mine = { id:me, ...s.data() }; } catch(_){} }
   $("nameInput").value = mine?.name || "";
   photoData = mine?.photo || null;
+  pickedProfile = mine?.profileId || null; photoFromProfile = false;
   paintPreview();
+  loadProfiles().then(renderProfileMatches);
   $("toWallBtn").hidden = !mine && !isTrial();
   if (!isTrial() && memberKind !== "player" && !isOwner) $("profileError").textContent = "Enter the player code on the first screen to take a seat.";
   show("profile");
@@ -1295,11 +1710,11 @@ function paintPreview(){
     ? `<img alt="Your portrait" src="${photoData}"><div class="vignette"></div>`
     : `<span class="initials">${initials($("nameInput").value)}</span><div class="vignette"></div>`;
 }
-$("nameInput").addEventListener("input", ()=> { if (!photoData) paintPreview(); });
+$("nameInput").addEventListener("input", ()=> { if (!photoData) paintPreview(); renderProfileMatches(); });
 $("photoInput").addEventListener("change", async e => {
   const f = e.target.files?.[0]; if (!f) return;
   $("profileError").textContent = "";
-  try { photoData = await toPortrait(f); paintPreview(); }
+  try { photoData = await toPortrait(f); photoFromProfile = false; paintPreview(); }
   catch(_){ $("profileError").textContent = "That file couldn't be read as a photo. Try a JPG or PNG."; }
   e.target.value = "";
 });
@@ -1326,14 +1741,20 @@ $("profileForm").addEventListener("submit", async e => {
   const name = $("nameInput").value.trim().replace(/\s+/g," ");
   if (!name){ $("profileError").textContent = "Enter the name you want on your plaque."; return; }
   if (!photoData){ $("profileError").textContent = "Choose a portrait photo first. Tap the frame to pick one."; return; }
+  const clash = allPlayers().find(p => p.id !== myId() && nameKey(p.name) === nameKey(name));
+  if (clash){ $("profileError").textContent = `Someone called ${clash.name} is already at the table. Add your last initial so people can tell you apart, like “${clash.name} R.”`; return; }
+  if (!pickedProfile && profileMatches(name).some(([, pr]) => profileNameFits(pr, name))){
+    $("profileError").textContent = `There's already a profile called ${name}. Tap yours in the list, or tap “I'm new”.`; return;
+  }
+  const profileId = pickedProfile && pickedProfile !== "new" ? pickedProfile : null;
   if (gameState().started && !allPlayers().some(p => p.id === myId())){
     $("profileError").textContent = "The game has already started, so new players can't join this round. Ask the host about the next one.";
     return;
   }
   if (isTrial()){
     const existing = trialPlayers.find(p => p.id === TRIAL_ME);
-    if (existing){ existing.name = name; existing.photo = photoData; }
-    else trialPlayers.push({ id: TRIAL_ME, name, photo: photoData, joinedAt: Date.now() });
+    if (existing){ existing.name = name; existing.photo = photoData; existing.profileId = profileId; }
+    else trialPlayers.push({ id: TRIAL_ME, name, photo: photoData, joinedAt: Date.now(), profileId });
     saveTrial(); setTrialView("player"); show("wallView"); toast("Your trial portrait is on the wall");
     return;
   }
@@ -1341,7 +1762,7 @@ $("profileForm").addEventListener("submit", async e => {
   const btn = $("saveBtn"); btn.disabled = true; btn.textContent = "Hanging…";
   try {
     const existing = players.find(p => p.id === me);
-    await db.doc("players/"+me).set({ name, photo: photoData, joinedAt: existing?.joinedAt || Date.now() });
+    await db.doc("players/"+me).set({ name, photo: photoData, joinedAt: existing?.joinedAt || Date.now(), profileId });
     show("wallView"); renderWall(); toast("Your portrait is on the wall");
   } catch(err){
     $("profileError").textContent = err?.code === "permission-denied"
@@ -1351,9 +1772,12 @@ $("profileForm").addEventListener("submit", async e => {
 });
 $("toWallBtn").addEventListener("click", ()=> show("wallView"));
 $("editMeBtn").addEventListener("click", openProfile);
-$("leaveBtn").addEventListener("click", ()=> {
+$("myStatsBtn").addEventListener("click", () => { const p = allPlayers().find(x => x.id === myId()); if (p && p.profileId) openMyRecord(p.profileId); });
+$("trialRecords").addEventListener("click", () => { recState = { view: "list", id: null, sort: "winrate", q: "", from: "trial" }; enterRecords(); });
+$("leaveBtn").addEventListener("click", ()=> { leaveCastle(); });
+function leaveCastle(){
   store.del("traitors.role"); role = null; setScreenMode(false); $("hostPanel").hidden = true; $("trialPanel").hidden = true; show("gate");
-});
+}
 
 /* ---------- wall ---------- */
 /* ---------- the host's own portrait on the wall ---------- */
@@ -1596,8 +2020,10 @@ $("codesForm").addEventListener("submit", async e => {
   e.preventDefault();
   const h = norm($("hostCode").value), pl = norm($("playerCode").value), tr = norm($("trialCode").value), sc = norm($("screenCode").value);
   if (!h || !pl || !tr || !sc){ toast("All four codes need a value"); return; }
-  if (new Set([h,pl,tr,sc]).size < 4){ toast("Each code must be different"); return; }
-  try { await db.doc("private/codes").set({ host:h, player:pl, trial:tr, screen:sc, owner: me }); await db.doc("settings/public").set({ player: pl }); codes = { host:h, player:pl, trial:tr, screen:sc }; $("hostCode").value=h; $("playerCode").value=pl; $("trialCode").value=tr; $("screenCode").value=sc; toast("Codes saved"); }
+  const rc = norm($("recordsCode").value), rh = norm($("recordsHostCode").value);
+  const all = [h,pl,tr,sc,rc,rh].filter(Boolean);
+  if (new Set(all).size < all.length){ toast("Each code must be different"); return; }
+  try { await db.doc("private/codes").set({ host:h, player:pl, trial:tr, screen:sc, records: rc, recordsHost: rh, owner: me }); await db.doc("settings/public").set({ player: pl }); codes = { host:h, player:pl, trial:tr, screen:sc, records: rc, recordsHost: rh }; $("hostCode").value=h; $("playerCode").value=pl; $("trialCode").value=tr; $("screenCode").value=sc; $("recordsCode").value=rc; $("recordsHostCode").value=rh; toast("Codes saved"); }
   catch(_){ toast("Codes didn't save. Try again."); }
 });
 $("resetStatusBtn").addEventListener("click", ()=> { $("resetConfirm").hidden = false; });
@@ -3857,8 +4283,11 @@ async function finaleAutomation(f){
   const now = Date.now();
   if (f.winner){ await awardsAutomation(f); return; }
   if (f.done){
-    if (now >= f.doneAt + FINALE_WAIT_MS + (plan.traitorsLeft.length ? 3000 : 0))
-      await putFire({ ...f, winner: plan.winner, traitorsLeft: plan.traitorsLeft, allRoles: plan.allRoles, ghostResults: ghostResults(plan.allRoles), awards: computeAwards(plan) });
+    if (now >= f.doneAt + FINALE_WAIT_MS + (plan.traitorsLeft.length ? 3000 : 0)){
+      const awards = computeAwards(plan);
+      await putFire({ ...f, winner: plan.winner, traitorsLeft: plan.traitorsLeft, allRoles: plan.allRoles, ghostResults: ghostResults(plan.allRoles), awards });
+      updateProfilesAtEnd(plan, awards).catch(e => { console.error("Profiles didn't update", e); toast("Player profiles didn't update. Check your connection."); });
+    }
     return;
   }
   const id = f.current, traitor = plan.allRoles[id] === "traitor";
