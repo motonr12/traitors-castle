@@ -866,7 +866,7 @@ function renderMyRecord(){
     <h3 id="myRecordTitle">Your record is updated</h3>
     <div class="myrec-delta">
       <div><span>Games</span><b>${b.games} → ${a.games}</b></div>
-      <div><span>Result</span><b>${mine.won ? "Won" : "Lost"} as ${mine.role === "traitor" ? "a Traitor" : "Faithful"}</b></div>
+      <div><span>Result</span><b>${mine.won ? "Won as " + (mine.role === "traitor" ? "a Traitor" : "Faithful") : mine.teamWon ? (mine.role === "traitor" ? "The Traitors" : "The Faithful") + " won, but you didn't make it to the end" : "Lost as " + (mine.role === "traitor" ? "a Traitor" : "Faithful")}</b></div>
       ${a.cast ? `<div><span>Detective</span><b>${det(b)} → ${det(a)}</b></div>` : ""}
       ${(mine.awards || []).length ? `<div><span>${mine.awards.length === 1 ? "New award" : "New awards"}</span><b>${mine.awards.map(escapeHtml).join(", ")}</b></div>` : ""}
     </div>
@@ -915,6 +915,37 @@ async function dropGame(id){
   if (isTrial()){ const m = trialGames(); delete m[id]; saveTrialGames(m); gamesCache = m; return; }
   await db.doc("savedGames/" + id).delete(); delete gamesCache[id];
 }
+// Games saved before the "only survivors win" rule are corrected once, by the records host.
+const SURVIVED = f => f === "reached the end" || f === "survived";
+let fixingWinners = false;
+async function fixOldWinners(){
+  if (!canMaintain() || fixingWinners) return;
+  fixingWinners = true;
+  try {
+    await loadGames(); await loadProfiles();
+    let fixed = 0;
+    for (const [gid, g] of Object.entries(gamesCache)){
+      if (g.winRule === 2) continue;
+      const players = [];
+      for (const e of (g.players || [])){
+        if (!(e.won && !SURVIVED(e.fate))){ players.push(e); continue; }
+        const delta = { ...(e.delta || {}) }, take = {};
+        ["wins", "fWins", "tWins", "fpWins"].forEach(k => { if (delta[k]){ take[k] = delta[k]; delete delta[k]; } });
+        const pid = resolveProfile(e.profileId);
+        if (pid && (profilesCache[pid].gamesDone || []).includes(gid)){
+          const pr = JSON.parse(JSON.stringify(profilesCache[pid]));
+          Object.entries(take).forEach(([k, v]) => pr[k] = Math.max(0, (pr[k] || 0) - v));
+          pr.history = (pr.history || []).map(h => h.gid === gid ? { ...h, won: false } : h);
+          await putProfile(pid, pr);
+        }
+        players.push({ ...e, won: false, delta }); fixed++;
+      }
+      await putGame(gid, { ...g, players, winRule: 2 });
+    }
+    if (fixed) toast(fixed === 1 ? "Corrected 1 winner in older games" : `Corrected ${fixed} winners in older games`);
+  } catch(e){ console.error("Couldn't correct older games", e); }
+  finally { fixingWinners = false; renderRecords(); }
+}
 const currentGid = () => String(gameState().startedAt || "");
 const unsavedFinishedGame = () => { const f = fireState(); return !!(f && f.winner && !gameSaved()); };
 const saveRecordsBtn = () => gameSaved() ? `<span class="muted saved-rec">Saved to the records ✓</span>` : `<button class="btn small solid" type="button" data-fire="save-records" ${savingGame ? "disabled" : ""}>${savingGame ? "Saving…" : "Save to the records"}</button>`;
@@ -959,7 +990,7 @@ async function removeGameFromProfiles(g){
   }
 }
 const gameRecord = (gid, at, source, winner, entries, awards, chart) => ({
-  gid, at, source, winner, savedAt: Date.now(),
+  gid, at, source, winner, savedAt: Date.now(), winRule: 2,
   players: entries.map(e => ({ profileId: e.profileId, name: e.name, role: e.role, recruited: !!e.recruited, fate: e.fate || "", won: !!e.won, awards: e.awards || [], delta: e.delta || {} })),
   awards: awards || [], chart: chart || null
 });
@@ -978,7 +1009,7 @@ async function saveGameToRecords(){
     const people = allPlayers().filter(p => plan.allRoles[p.id] && (isTrial() || !p.bot));
     const entries = people.map(p => {
       const id = p.id, fin = plan.allRoles[id], fate = fates[id] || { elims: [], revived: 0 };
-      const traitor = fin === "traitor", won = (plan.winner === "traitors") === traitor;
+      const traitor = fin === "traitor", teamWon = (plan.winner === "traitors") === traitor, won = teamWon && !!fate.end;
       const recruited = !!fate.recruited || ((start[id] || fin) === "faithful" && traitor && !fate.revived);
       let pid = p.profileId;
       // Trial sample players link to a trial profile with their exact name.
@@ -989,7 +1020,7 @@ async function saveGameToRecords(){
         shieldSaves: fate.shieldSaves || 0, murderPicks: num("murderPicks", id), closeCalls: num("closeCalls", id) };
       fate.elims.forEach(e => { if (e.state === "murdered"){ if (e.role === "traitor") d.culled++; else d.murdered++; } else d.banished++; });
       Object.keys(d).forEach(k => { if (!d[k]) delete d[k]; });
-      return { playerId: id, profileId: pid, name: p.name, photo: p.photo, role: fin, recruited, fate: fate.fate || "", won, delta: d,
+      return { playerId: id, profileId: pid, name: p.name, photo: p.photo, role: fin, recruited, fate: fate.fate || "", won, teamWon, delta: d,
         awards: awards.filter(a => (a.ids || []).includes(id)).map(a => a.title) };
     });
     await loadProfiles();
@@ -1005,7 +1036,7 @@ async function saveGameToRecords(){
     const nm = id => (allPlayers().find(p => p.id === id) || {}).name || "?";
     await putGame(gid, gameRecord(gid, now, "live", plan.winner, entries, awards.map(a => ({ title: a.title, line: a.line || "", names: (a.ids || []).map(nm) })), chart));
     const summary = { gameId: gid, at: now, winner: plan.winner, players: {} };
-    entries.forEach(e => { if (!e.skipped) summary.players[e.playerId] = { profileId: e.profileId, name: e.name, won: e.won, role: e.role, before: e.before, after: e.after, awards: e.awards }; });
+    entries.forEach(e => { if (!e.skipped) summary.players[e.playerId] = { profileId: e.profileId, name: e.name, won: e.won, teamWon: e.teamWon, role: e.role, before: e.before, after: e.after, awards: e.awards }; });
     if (isTrial()){ try { localStorage.setItem(TRIAL_SUMMARY_KEY, JSON.stringify(summary)); } catch(_){} }
     else { await db.doc("game/profiles").set(summary); liveProfileSummary = summary; }
     toast("Saved to the records");
@@ -1020,6 +1051,7 @@ function enterRecords(){
   if (!recState.from || recState.from === "player") recState = { view: "list", tab: "players", id: null, sort: "winrate", q: "", from: isTrial() ? "trial" : "records" };
   watchProfiles(); watchGames();
   show("recordsView"); renderRecords();
+  fixOldWinners();
 }
 const SORTS = [
   ["winrate", "Win rate", p => p.games ? p.wins / p.games : -1, p => p.games ? pct(p.wins, p.games) + "%" : "—", "WON"],
@@ -1041,6 +1073,7 @@ function renderRecords(err){
   if (recState.view === "game" && gamesCache[recState.id]){ renderGameDetail(el); return; }
   if (recState.view === "addProfile" && canMaintain()){ renderAddProfile(el); return; }
   if (recState.view === "addGame" && canMaintain()){ renderAddGame(el); return; }
+  if (recState.view === "importGame" && canMaintain()){ renderImportGame(el); return; }
   if (recState.from === "player"){ show("wallView"); renderWall(); return; }
   recState.view = "list";
   const tab = recState.tab || "players";
@@ -1073,12 +1106,12 @@ function renderGamesList(el, tabs, err){
   el.innerHTML = `${recordsTop()}
     <h2 class="display">Saved games</h2>${tabs}
     ${err ? `<p class="error">${escapeHtml(err)}</p>` : ""}
-    ${canMaintain() ? `<div><button class="btn small" type="button" data-rec="add-game">Add a past game</button></div>` : ""}
+    ${canMaintain() ? `<div class="line" style="display:flex;gap:10px;flex-wrap:wrap"><button class="btn small" type="button" data-rec="add-game">Add a past game</button><button class="btn small" type="button" data-rec="import-game">Import a game</button></div>` : ""}
     <div class="rec-list">${list.length ? list.map(([id, g], i) => {
       const winners = (g.players || []).filter(e => e.won).map(e => profName(e.profileId, e.name));
       const tw = g.winner === "traitors";
       return `<button type="button" class="rec-row game-row" data-game="${id}"><span class="rk">${list.length - i}</span><span class="gdate"><b>${new Date(g.at).getDate()}</b><small>${new Date(g.at).toLocaleDateString(undefined, { month: "short" }).toUpperCase()}</small></span>
-        <span><span class="nm">${tw ? "The Traitors won" : "The Faithful won"}</span><br><span class="sub">${(g.players || []).length} players · ${fmtLong(g.at)}${g.source === "manual" ? " · added by hand" : ""}</span><br><span class="sub">Winners: ${escapeHtml(winners.slice(0, 6).join(", "))}${winners.length > 6 ? ` and ${winners.length - 6} more` : ""}</span></span>
+        <span><span class="nm">${tw ? "The Traitors won" : "The Faithful won"}</span><br><span class="sub">${(g.players || []).length} players · ${fmtLong(g.at)}${g.source === "manual" ? " · added by hand" : g.source === "import" ? " · imported" : ""}</span><br><span class="sub">Winners: ${escapeHtml(winners.slice(0, 6).join(", "))}${winners.length > 6 ? ` and ${winners.length - 6} more` : ""}</span></span>
         <span class="big ${tw ? "tt" : "tf"}">${tw ? "T" : "F"}<small>WON</small></span></button>`;
     }).join("") : `<p class="muted">No saved games yet. The host saves each game at the end, from the final reveal.</p>`}</div>`;
 }
@@ -1168,7 +1201,7 @@ function renderAddGame(el){
   const opt = (v, l, cur) => `<option value="${v}" ${v === cur ? "selected" : ""}>${l}</option>`;
   el.innerHTML = `<div class="rec-top"><span class="kick">The records · Past game</span><button class="link" type="button" data-rec="list">All games</button></div>
     <h2 class="display">Add a past game</h2>
-    <p class="muted" style="margin:0">Everyone in the game needs a profile first. Votes from hand-added games aren't known, so they don't change detective rates.</p>
+    <p class="muted" style="margin:0">Everyone in the game needs a profile first. Only players on the winning side who reached the end count as winners. Votes from hand-added games aren't known, so they don't change detective rates.</p>
     <form class="rec-maint" data-maint="add-game">
       <div class="line"><div class="field"><label for="agDate">Date played</label><input id="agDate" type="date" value="${escapeHtml(f.date)}" required></div>
         <div class="field"><label for="agWinner">Who won</label><select id="agWinner">${opt("faithful", "The Faithful", f.winner)}${opt("traitors", "The Traitors", f.winner)}</select></div></div>
@@ -1201,8 +1234,9 @@ async function saveManualGame(){
   const at = new Date(f.date + "T20:00:00").getTime();
   const gid = "m" + Date.now().toString(36);
   const entries = rows.map(r => {
-    const traitor = r.role !== "faithful", won = (f.winner === "traitors") === traitor, p = profilesCache[r.pid];
+    const traitor = r.role !== "faithful", p = profilesCache[r.pid];
     const end = r.fate === "reached the end", fp = end || r.fate === "banished at the Fire Pit";
+    const won = (f.winner === "traitors") === traitor && end;
     const d = { games: 1, wins: won ? 1 : 0, fGames: traitor ? 0 : 1, fWins: !traitor && won ? 1 : 0, tGames: traitor ? 1 : 0, tWins: traitor && won ? 1 : 0,
       recruited: r.role === "recruited" ? 1 : 0, murdered: r.fate === "murdered" ? 1 : 0, banished: r.fate.startsWith("banished") ? 1 : 0, culled: r.fate === "culled" ? 1 : 0,
       firePit: fp ? 1 : 0, fpWins: end && won ? 1 : 0 };
@@ -1216,6 +1250,66 @@ async function saveManualGame(){
     await putGame(gid, gameRecord(gid, at, "manual", f.winner, entries, awards, null));
     recState.form = null; recState.view = "game"; recState.id = gid; recState.tab = "games";
     toast("Game added to the records"); renderRecords(); window.scrollTo(0, 0);
+  } catch(_){ err("The game didn't save. Check your connection and try again."); }
+}
+/* A whole past game from an import file: roles, results, vote stats, awards and the game chart. */
+const importGid = d => "i" + String(d.date || "").replace(/[^0-9]/g, "") + "-" + (d.players || []).map(x => nameKey(x.name).replace(/[^a-z0-9]/g, "")).sort().join("").slice(0, 40);
+function readImport(text){
+  let d = null;
+  try { d = JSON.parse(String(text || "").trim()); } catch(_){}
+  if (!d || d.traitorsImport !== 1 || !Array.isArray(d.players) || !d.players.length || !d.date || !/^(faithful|traitors)$/.test(d.winner)){
+    recState.imp = null; renderRecords(); $("impError").textContent = "That isn't a game import. Paste the whole text, from the first { to the last }."; return;
+  }
+  // Match each name to a profile: one match is picked for you, none means a new profile, two or more need your choice.
+  d.map = d.players.map(x => { const hits = liveProfiles().filter(([, pr]) => (pr.key || nameKey(pr.name)) === nameKey(x.name)); return hits.length === 1 ? hits[0][0] : hits.length ? "" : "new"; });
+  recState.imp = d; renderRecords();
+}
+function renderImportGame(el){
+  const d = recState.imp;
+  const profs = liveProfiles().sort((a, b) => String(a[1].name).localeCompare(String(b[1].name)));
+  el.innerHTML = `<div class="rec-top"><span class="kick">The records · Import</span><button class="link" type="button" data-rec="list">All games</button></div>
+    <h2 class="display">Import a game</h2>
+    ${!d ? `<p class="muted" style="margin:0">Choose the import file, or paste its text, then press Read it.</p>
+    <div class="rec-maint">
+      <div class="field"><label for="impFile">Import file</label><input id="impFile" type="file" accept=".json,application/json,text/plain"></div>
+      <div class="field"><label for="impText">Or paste the text</label><textarea id="impText" rows="6" style="background:var(--stone-2);border:1px solid var(--brass-dim);color:var(--parchment);padding:12px;font:inherit;font-size:.85rem;width:100%"></textarea></div>
+      <p class="error" id="impError" role="alert"></p>
+      <div class="line"><button class="btn solid" type="button" data-rec="imp-read">Read it</button></div>
+    </div>` : `<div class="rec-tile"><div class="v ${d.winner === "traitors" ? "tt" : "tf"}">${d.winner === "traitors" ? "The Traitors won" : "The Faithful won"}</div><div class="l">${fmtLong(new Date(d.date + "T20:00:00").getTime())} · ${d.players.length} players${d.chart ? " · with the game chart" : ""}</div></div>
+    <div class="rec-sec">MATCH EACH PLAYER TO A PROFILE</div>
+    <div class="rec-maint">${d.players.map((x, i) => `<div class="ag-row aw" data-imp="${i}">
+      <div class="field"><label>${escapeHtml(x.name)} · ${roleLabel(x)} · ${escapeHtml(x.fate || "")} · ${x.won ? "Won" : "Lost"}</label>
+        <select class="imp-p"><option value="" ${d.map[i] === "" ? "selected" : ""}>Choose a profile…</option><option value="new" ${d.map[i] === "new" ? "selected" : ""}>Create a new profile called ${escapeHtml(x.name)}</option>${profs.map(([id, p]) => `<option value="${id}" ${d.map[i] === id ? "selected" : ""}>${escapeHtml(p.name)} · ${p.games || 0} games · last played ${fmtDate(p.lastPlayed)}</option>`).join("")}</select></div></div>`).join("")}
+      ${(d.awards || []).length ? `<p class="muted" style="margin:0;font-size:.88rem">Awards: ${d.awards.map(a => escapeHtml(a.title + " (" + (a.names || []).join(", ") + ")")).join(" · ")}</p>` : ""}
+      <p class="error" id="impError" role="alert"></p>
+      <div class="line"><button class="btn solid" type="button" data-rec="imp-save">Save the game</button><button class="link" type="button" data-rec="imp-clear">Start over</button></div>
+    </div>`}`;
+  const fi = $("impFile");
+  if (fi) fi.addEventListener("change", async e => { const f = e.target.files && e.target.files[0]; if (!f) return; try { const t = await f.text(); $("impText").value = t; readImport(t); } catch(_){ $("impError").textContent = "That file couldn't be read."; } });
+}
+async function saveImport(){
+  const d = recState.imp; if (!d) return;
+  const err = m => { $("impError").textContent = m; };
+  d.map = Array.from(document.querySelectorAll("[data-imp]")).map(r => r.querySelector(".imp-p").value);
+  if (d.map.some(v => !v)) return err("Choose a profile for every player. Some names match more than one profile.");
+  const picked = d.map.filter(v => v !== "new");
+  if (new Set(picked).size < picked.length) return err("Two players are matched to the same profile.");
+  await loadGames();
+  const gid = d.id || importGid(d);
+  if (gamesCache[gid]) return err("This game is already in the records.");
+  const at = new Date(d.date + "T20:00:00").getTime();
+  try {
+    const entries = [];
+    for (let i = 0; i < d.players.length; i++){
+      const x = d.players[i];
+      let pid = d.map[i];
+      if (pid === "new"){ pid = newProfileId(); await putProfile(pid, blankProfile(x.name, null)); }
+      entries.push({ profileId: pid, name: profilesCache[pid].name, role: x.role === "traitor" ? "traitor" : "faithful", recruited: !!x.recruited, fate: x.fate || "", won: !!x.won, delta: x.delta || {}, awards: x.awards || [] });
+    }
+    await applyEntries(gid, at, entries);
+    await putGame(gid, gameRecord(gid, at, "import", d.winner, entries, d.awards || [], d.chart ? JSON.stringify(d.chart) : null));
+    recState.imp = null; recState.view = "game"; recState.id = gid; recState.tab = "games";
+    toast("Game imported"); renderRecords(); window.scrollTo(0, 0);
   } catch(_){ err("The game didn't save. Check your connection and try again."); }
 }
 function mergeProfiles(src, dst){
@@ -1242,6 +1336,10 @@ $("recordsView").addEventListener("click", async e => {
   else if (a === "trial-back"){ recState = { view: "list", tab: "players", id: null, sort: "winrate", q: "", from: null }; enterTrial(); }
   else if (a === "add-profile"){ recState.view = "addProfile"; renderRecords(); window.scrollTo(0, 0); }
   else if (a === "add-game"){ recState.view = "addGame"; recState.form = null; renderRecords(); window.scrollTo(0, 0); }
+  else if (a === "import-game"){ recState.view = "importGame"; recState.imp = null; renderRecords(); window.scrollTo(0, 0); }
+  else if (a === "imp-read") readImport($("impText").value);
+  else if (a === "imp-clear"){ recState.imp = null; renderRecords(); }
+  else if (a === "imp-save") saveImport();
   else if (a === "ag-add"){ readGameForm(); recState.form.rows.push({ pid: "", role: "faithful", fate: "reached the end" }); renderRecords(); }
   else if (a === "ag-del"){ readGameForm(); recState.form.rows.splice(+b.dataset.i, 1); renderRecords(); }
   else if (a === "ag-awadd"){ readGameForm(); recState.form.awards.push({ title: AWARD_TITLES[0], pid: "" }); renderRecords(); }
