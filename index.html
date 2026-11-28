@@ -295,6 +295,17 @@ body.shake #svShieldOverlay .betrayal-card{animation:betrayal-shake .8s cubic-be
 .rec-maint .line{display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end}
 .rec-maint .line .field{flex:1 1 200px}
 .rec-maint select{background:var(--stone-2);border:1px solid var(--brass-dim);color:var(--parchment);padding:11px 12px;font:inherit;width:100%}
+.game-row{grid-template-columns:30px 48px 1fr auto}
+.game-row .gdate{width:48px;height:56px;border:1px solid var(--brass-dim);display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1}
+.game-row .gdate b{font-family:var(--font-display);font-weight:400;font-size:1.5rem}
+.game-row .gdate small{font-size:.65rem;letter-spacing:.14em;color:var(--brass)}
+.rec-row .big.tf{color:#9fc2a4}.rec-row .big.tt{color:#e9a59f}
+.rec-hist .r.g{grid-template-columns:minmax(0,1fr) minmax(0,1.4fr) auto}
+.rec-hist .link{font-size:inherit}
+.ag-row{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr) minmax(0,1.2fr) auto;gap:10px;align-items:end;padding-bottom:10px;border-bottom:1px solid #2a312c}
+.ag-row.aw{grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto}
+@media (max-width:560px){.ag-row,.ag-row.aw{grid-template-columns:1fr 1fr}.ag-row .field:first-child{grid-column:1/-1}}
+.saved-rec{align-self:center;font-size:.9rem}
 #myRecordOverlay{position:fixed;inset:0;z-index:58;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(5,7,6,.9)}
 #myRecordOverlay[hidden]{display:none}
 .myrec-card{max-width:420px;width:100%;border:1px solid var(--brass);background:var(--stone-2);padding:22px 20px;display:flex;flex-direction:column;gap:12px;text-align:center;align-items:center}
@@ -807,7 +818,7 @@ $("profMatches").addEventListener("click", e => {
   renderProfileMatches();
 });
 
-/* --- the end of a game: add it to everyone's record (host only) --- */
+/* --- the end of a game --- */
 function gameFates(plan){
   const s = statsNow(), ev = s.events || [], start = s.startRoles || {};
   let alive = Object.keys(start).length || allPlayers().length;
@@ -831,59 +842,6 @@ function gameFates(plan){
     else f.fate = f.firePit && last.at <= fp.n ? "banished at the Fire Pit" : "banished at " + last.at;
   });
   return out;
-}
-async function updateProfilesAtEnd(plan, awards){
-  const gid = String(gameState().startedAt || "");
-  if (!gid || profilesUpdating) return;
-  const prev = isTrial() ? readTrialSummary() : liveProfileSummary;
-  if (prev && prev.gameId === gid) return;
-  profilesUpdating = true;
-  try {
-    await loadProfiles();
-    const s = statsNow(), start = s.startRoles || {}, fates = gameFates(plan), now = Date.now();
-    const num = (k, id) => ((s[k] || {})[id] || 0);
-    const summary = { gameId: gid, at: now, winner: plan.winner, players: {} };
-    const people = allPlayers().filter(p => plan.allRoles[p.id] && (isTrial() || !p.bot));
-    for (const p of people){
-      const id = p.id, fin = plan.allRoles[id], fate = fates[id] || { elims: [], revived: 0 };
-      let pid = resolveProfile(p.profileId);
-      // Trial sample players link to a trial profile with their exact name.
-      if (!pid && isTrial() && id !== TRIAL_ME){ const hit = liveProfiles().find(([, pr]) => pr.key === nameKey(p.name)); if (hit) pid = hit[0]; }
-      const fresh = !pid;
-      if (fresh) pid = newProfileId();
-      const pr = fresh ? blankProfile(p.name, p.photo) : JSON.parse(JSON.stringify(profilesCache[pid]));
-      PROFILE_NUMS.forEach(k => pr[k] = pr[k] || 0); pr.awards = pr.awards || {}; pr.history = pr.history || []; pr.gamesDone = pr.gamesDone || [];
-      if (pr.gamesDone.includes(gid)) continue;
-      const before = { games: pr.games, wins: pr.wins, cast: pr.cast, tvotes: pr.tvotes };
-      const traitor = fin === "traitor", won = (plan.winner === "traitors") === traitor;
-      const recruited = !!fate.recruited || ((start[id] || fin) === "faithful" && traitor && !fate.revived);
-      const myAwards = (awards || []).filter(a => (a.ids || []).includes(id)).map(a => a.title);
-      pr.games++; if (won) pr.wins++;
-      if (traitor){ pr.tGames++; if (won) pr.tWins++; } else { pr.fGames++; if (won) pr.fWins++; }
-      if (recruited) pr.recruited++;
-      fate.elims.forEach(e => { if (e.state === "murdered"){ if (e.role === "traitor") pr.culled++; else pr.murdered++; } else pr.banished++; });
-      pr.revived += fate.revived || 0;
-      if (fate.firePit){ pr.firePit++; if (fate.end && won) pr.fpWins++; }
-      pr.cast += num("cast", id); pr.tvotes += num("traitorVotes", id); pr.received += num("received", id);
-      pr.svGot += num("svGot", id); pr.svPicked += num("svPicked", id); pr.murderPicks += num("murderPicks", id); pr.closeCalls += num("closeCalls", id);
-      pr.shieldSaves += fate.shieldSaves || 0;
-      myAwards.forEach(t => pr.awards[t] = (pr.awards[t] || 0) + 1);
-      pr.history.unshift({ at: now, role: fin, recruited, fate: fate.fate || "", won });
-      pr.history = pr.history.slice(0, 30);
-      pr.gamesDone = pr.gamesDone.concat([gid]).slice(-100);
-      pr.lastPlayed = now;
-      if (p.photo) pr.photo = p.photo;
-      await putProfile(pid, pr);
-      if (fresh || pid !== p.profileId){
-        if (isTrial()){ p.profileId = pid; saveTrial(); }
-        else await db.doc("players/" + id).update({ profileId: pid }).catch(() => {});
-      }
-      summary.players[id] = { profileId: pid, name: pr.name, won, role: fin, before, after: { games: pr.games, wins: pr.wins, cast: pr.cast, tvotes: pr.tvotes }, awards: myAwards };
-    }
-    if (isTrial()) { try { localStorage.setItem(TRIAL_SUMMARY_KEY, JSON.stringify(summary)); } catch(_){} }
-    else await db.doc("game/profiles").set(summary);
-    renderMyRecord();
-  } finally { profilesUpdating = false; }
 }
 function readTrialSummary(){ try { return JSON.parse(store.get(TRIAL_SUMMARY_KEY) || "null"); } catch(_){ return null; } }
 
@@ -929,12 +887,138 @@ async function openMyRecord(pid){
   show("recordsView"); renderRecords();
 }
 
+/* --- saved games: the host saves a finished game to the records; the records host can add past games --- */
+let gamesCache = {}, gamesSub = null, savingGame = false;
+const TRIAL_GAMES_KEY = "traitors.trialGames";
+const AWARD_TITLES = ["Bloodhound","Blind as a Bat","Most Wanted","Under the Radar","On the Menu","Untouchable","Grim Reaper","People's Champion","Guardian Angel","Close Call","Perfect Game"];
+function trialGames(){ try { return JSON.parse(store.get(TRIAL_GAMES_KEY) || "{}") || {}; } catch(_){ return {}; } }
+function saveTrialGames(m){ try { localStorage.setItem(TRIAL_GAMES_KEY, JSON.stringify(m)); } catch(_){ toast("Trial games are too big to keep on this device"); } }
+async function loadGames(){
+  if (isTrial()){ gamesCache = trialGames(); return gamesCache; }
+  if (!db) return gamesCache;
+  try { const q = await db.collection("savedGames").get(); const m = {}; q.docs.forEach(d => { if (d.exists) m[d.id] = d.data(); }); gamesCache = m; } catch(_){}
+  return gamesCache;
+}
+function watchGames(){
+  if (isTrial()){ gamesCache = trialGames(); return; }
+  if (gamesSub || !db) return;
+  gamesSub = db.collection("savedGames").onSnapshot(q => {
+    const m = {}; q.docs.forEach(d => { if (d.exists) m[d.id] = d.data(); }); gamesCache = m;
+    if (!$("recordsView").hidden) renderRecords();
+  }, () => {});
+}
+async function putGame(id, g){
+  if (isTrial()){ const m = trialGames(); m[id] = g; saveTrialGames(m); gamesCache = m; return; }
+  await db.doc("savedGames/" + id).set(g); gamesCache[id] = g;
+}
+async function dropGame(id){
+  if (isTrial()){ const m = trialGames(); delete m[id]; saveTrialGames(m); gamesCache = m; return; }
+  await db.doc("savedGames/" + id).delete(); delete gamesCache[id];
+}
+const currentGid = () => String(gameState().startedAt || "");
+const unsavedFinishedGame = () => { const f = fireState(); return !!(f && f.winner && !gameSaved()); };
+const saveRecordsBtn = () => gameSaved() ? `<span class="muted saved-rec">Saved to the records ✓</span>` : `<button class="btn small solid" type="button" data-fire="save-records" ${savingGame ? "disabled" : ""}>${savingGame ? "Saving…" : "Save to the records"}</button>`;
+function gameSaved(){ const sum = isTrial() ? readTrialSummary() : liveProfileSummary; return !!(sum && currentGid() && sum.gameId === currentGid()); }
+
+// Adds one game to each player's profile. Each entry carries the exact numbers it adds (delta),
+// so deleting the game later can take them back off.
+async function applyEntries(gid, at, entries){
+  await loadProfiles();
+  for (const e of entries){
+    let pid = resolveProfile(e.profileId);
+    const fresh = !pid; if (fresh) pid = newProfileId();
+    const pr = fresh ? blankProfile(e.name, e.photo) : JSON.parse(JSON.stringify(profilesCache[pid]));
+    PROFILE_NUMS.forEach(k => pr[k] = pr[k] || 0); pr.awards = pr.awards || {}; pr.history = pr.history || []; pr.gamesDone = pr.gamesDone || [];
+    e.profileId = pid; e.fresh = fresh;
+    if (pr.gamesDone.includes(gid)){ e.skipped = true; continue; }
+    e.before = { games: pr.games, wins: pr.wins, cast: pr.cast, tvotes: pr.tvotes };
+    Object.entries(e.delta || {}).forEach(([k, v]) => pr[k] = (pr[k] || 0) + v);
+    (e.awards || []).forEach(t => pr.awards[t] = (pr.awards[t] || 0) + 1);
+    pr.history.push({ gid, at, role: e.role, recruited: !!e.recruited, fate: e.fate || "", won: !!e.won });
+    pr.history = pr.history.sort((a, b) => (b.at || 0) - (a.at || 0)).slice(0, 30);
+    pr.gamesDone = pr.gamesDone.concat([gid]).slice(-200);
+    if (e.photo && at >= (pr.lastPlayed || 0)) pr.photo = e.photo;
+    pr.lastPlayed = Math.max(pr.lastPlayed || 0, at);
+    await putProfile(pid, pr);
+    e.after = { games: pr.games, wins: pr.wins, cast: pr.cast, tvotes: pr.tvotes };
+  }
+}
+async function removeGameFromProfiles(g){
+  await loadProfiles();
+  for (const e of (g.players || [])){
+    const pid = resolveProfile(e.profileId); if (!pid) continue;
+    const pr = JSON.parse(JSON.stringify(profilesCache[pid]));
+    if (!(pr.gamesDone || []).includes(g.gid)) continue;
+    Object.entries(e.delta || {}).forEach(([k, v]) => pr[k] = Math.max(0, (pr[k] || 0) - v));
+    pr.awards = pr.awards || {};
+    (e.awards || []).forEach(t => { pr.awards[t] = (pr.awards[t] || 0) - 1; if (pr.awards[t] <= 0) delete pr.awards[t]; });
+    pr.history = (pr.history || []).filter(h => h.gid !== g.gid);
+    pr.gamesDone = pr.gamesDone.filter(x => x !== g.gid);
+    pr.lastPlayed = pr.history.length ? Math.max(...pr.history.map(h => h.at || 0)) : null;
+    await putProfile(pid, pr);
+  }
+}
+const gameRecord = (gid, at, source, winner, entries, awards, chart) => ({
+  gid, at, source, winner, savedAt: Date.now(),
+  players: entries.map(e => ({ profileId: e.profileId, name: e.name, role: e.role, recruited: !!e.recruited, fate: e.fate || "", won: !!e.won, awards: e.awards || [], delta: e.delta || {} })),
+  awards: awards || [], chart: chart || null
+});
+
+// The host's "Save to the records" at the end of a game.
+async function saveGameToRecords(){
+  if (savingGame) return;
+  const f = fireState(), plan = finalePlan(), gid = currentGid();
+  if (!f || !f.winner || !plan || !gid){ toast("Finish the final reveal first"); return; }
+  if (gameSaved()){ toast("This game is already in the records"); return; }
+  savingGame = true; renderWall();
+  try {
+    const awards = (f.awards && f.awards.length) ? f.awards : computeAwards(plan);
+    const s = statsNow(), start = s.startRoles || {}, fates = gameFates(plan), now = Date.now();
+    const num = (k, id) => ((s[k] || {})[id] || 0);
+    const people = allPlayers().filter(p => plan.allRoles[p.id] && (isTrial() || !p.bot));
+    const entries = people.map(p => {
+      const id = p.id, fin = plan.allRoles[id], fate = fates[id] || { elims: [], revived: 0 };
+      const traitor = fin === "traitor", won = (plan.winner === "traitors") === traitor;
+      const recruited = !!fate.recruited || ((start[id] || fin) === "faithful" && traitor && !fate.revived);
+      let pid = p.profileId;
+      // Trial sample players link to a trial profile with their exact name.
+      if (!resolveProfile(pid) && isTrial() && id !== TRIAL_ME){ const hit = liveProfiles().find(([, pr]) => pr.key === nameKey(p.name)); if (hit) pid = hit[0]; }
+      const d = { games: 1, wins: won ? 1 : 0, fGames: traitor ? 0 : 1, fWins: !traitor && won ? 1 : 0, tGames: traitor ? 1 : 0, tWins: traitor && won ? 1 : 0, recruited: recruited ? 1 : 0,
+        murdered: 0, banished: 0, culled: 0, revived: fate.revived || 0, firePit: fate.firePit ? 1 : 0, fpWins: fate.firePit && fate.end && won ? 1 : 0,
+        cast: num("cast", id), tvotes: num("traitorVotes", id), received: num("received", id), svGot: num("svGot", id), svPicked: num("svPicked", id),
+        shieldSaves: fate.shieldSaves || 0, murderPicks: num("murderPicks", id), closeCalls: num("closeCalls", id) };
+      fate.elims.forEach(e => { if (e.state === "murdered"){ if (e.role === "traitor") d.culled++; else d.murdered++; } else d.banished++; });
+      Object.keys(d).forEach(k => { if (!d[k]) delete d[k]; });
+      return { playerId: id, profileId: pid, name: p.name, photo: p.photo, role: fin, recruited, fate: fate.fate || "", won, delta: d,
+        awards: awards.filter(a => (a.ids || []).includes(id)).map(a => a.title) };
+    });
+    await loadProfiles();
+    await applyEntries(gid, now, entries);
+    for (const e of entries){
+      const p = people.find(x => x.id === e.playerId);
+      if (p && p.profileId !== e.profileId){
+        if (isTrial()){ p.profileId = e.profileId; saveTrial(); }
+        else await db.doc("players/" + p.id).update({ profileId: e.profileId }).catch(() => {});
+      }
+    }
+    let chart = null; try { chart = JSON.stringify(chartModel() || null); } catch(_){}
+    const nm = id => (allPlayers().find(p => p.id === id) || {}).name || "?";
+    await putGame(gid, gameRecord(gid, now, "live", plan.winner, entries, awards.map(a => ({ title: a.title, line: a.line || "", names: (a.ids || []).map(nm) })), chart));
+    const summary = { gameId: gid, at: now, winner: plan.winner, players: {} };
+    entries.forEach(e => { if (!e.skipped) summary.players[e.playerId] = { profileId: e.profileId, name: e.name, won: e.won, role: e.role, before: e.before, after: e.after, awards: e.awards }; });
+    if (isTrial()){ try { localStorage.setItem(TRIAL_SUMMARY_KEY, JSON.stringify(summary)); } catch(_){} }
+    else { await db.doc("game/profiles").set(summary); liveProfileSummary = summary; }
+    toast("Saved to the records");
+  } catch(e){ console.error("Saving to the records failed", e); toast("The game couldn't be saved to the records. Try again."); }
+  finally { savingGame = false; fireKey = ""; renderWall(); }
+}
+
 /* --- the records pages --- */
 function enterRecords(){
   setScreenMode(false);
   $("trialPanel").hidden = true; $("hostPanel").hidden = true;
-  if (!recState.from || recState.from === "player") recState = { view: "list", id: null, sort: "winrate", q: "", from: isTrial() ? "trial" : "records" };
-  watchProfiles();
+  if (!recState.from || recState.from === "player") recState = { view: "list", tab: "players", id: null, sort: "winrate", q: "", from: isTrial() ? "trial" : "records" };
+  watchProfiles(); watchGames();
   show("recordsView"); renderRecords();
 }
 const SORTS = [
@@ -944,10 +1028,24 @@ const SORTS = [
   ["twins", "Traitor wins", p => p.tWins || 0, p => String(p.tWins || 0), "TRAITOR WINS"],
   ["awards", "Awards", p => Object.values(p.awards || {}).reduce((a, b) => a + b, 0), p => String(Object.values(p.awards || {}).reduce((a, b) => a + b, 0)), "AWARDS"]
 ];
+const fmtLong = t => t ? new Date(t).toLocaleDateString(undefined, { weekday: "short", month: "long", day: "numeric", year: "numeric" }) : "";
+const roleLabel = e => e.role === "traitor" ? (e.recruited ? "Traitor (recruited)" : "Traitor") : "Faithful";
+const profName = (pid, fallback) => { const r = resolveProfile(pid); return r ? profilesCache[r].name : (fallback || "?"); };
+function recordsTop(){
+  const back = recState.from === "trial" ? `<button class="link" type="button" data-rec="trial-back">Back to the trial</button>` : `<button class="link" type="button" data-rec="leave">Leave the records</button>`;
+  return `<div class="rec-top"><span class="kick">${isTrial() ? "Trial records · this device only" : role === "recordsHost" ? "The records · records host" : "The records"}</span>${back}</div>`;
+}
 function renderRecords(err){
   const el = $("recordsView"); if (!el || el.hidden) return;
   if (recState.view === "detail" && profilesCache[recState.id]){ renderRecordDetail(el); return; }
+  if (recState.view === "game" && gamesCache[recState.id]){ renderGameDetail(el); return; }
+  if (recState.view === "addProfile" && canMaintain()){ renderAddProfile(el); return; }
+  if (recState.view === "addGame" && canMaintain()){ renderAddGame(el); return; }
   if (recState.from === "player"){ show("wallView"); renderWall(); return; }
+  recState.view = "list";
+  const tab = recState.tab || "players";
+  const tabs = `<div class="rec-chips" role="group" aria-label="Records section"><button type="button" data-tab="players" aria-pressed="${tab === "players"}">Players</button><button type="button" data-tab="games" aria-pressed="${tab === "games"}">Saved games</button></div>`;
+  if (tab === "games"){ renderGamesList(el, tabs, err); return; }
   const sort = SORTS.find(x => x[0] === recState.sort) || SORTS[0];
   const q = nameKey(recState.q);
   // Win rate and detective rate only rank players with 3 or more games; everyone else follows them.
@@ -955,10 +1053,10 @@ function renderRecords(err){
   const list = liveProfiles().filter(([, p]) => !q || (p.key || nameKey(p.name)).includes(q))
     .sort((a, b) => (rateSort ? (ranked(b[1]) - ranked(a[1])) : 0) || (sort[2](b[1]) - sort[2](a[1])) || ((b[1].games || 0) - (a[1].games || 0)) || String(a[1].name).localeCompare(String(b[1].name)));
   const counts = {}; liveProfiles().forEach(([, p]) => { const k = p.key || nameKey(p.name); counts[k] = (counts[k] || 0) + 1; });
-  const back = recState.from === "trial" ? `<button class="link" type="button" data-rec="trial-back">Back to the trial</button>` : `<button class="link" type="button" data-rec="leave">Leave the records</button>`;
-  el.innerHTML = `<div class="rec-top"><span class="kick">${isTrial() ? "Trial records · this device only" : role === "recordsHost" ? "The records · records host" : "The records"}</span>${back}</div>
-    <h2 class="display">Every player</h2>
+  el.innerHTML = `${recordsTop()}
+    <h2 class="display">Every player</h2>${tabs}
     ${err ? `<p class="error">${escapeHtml(err)}</p>` : ""}
+    ${canMaintain() ? `<div><button class="btn small" type="button" data-rec="add-profile">Add a profile</button></div>` : ""}
     <div class="field"><label for="recSearch">Search</label><input id="recSearch" placeholder="A name" value="${escapeHtml(recState.q)}"></div>
     <div class="rec-chips" role="group" aria-label="Rank by">${SORTS.map(x => `<button type="button" data-sort="${x[0]}" aria-pressed="${x[0] === sort[0]}">${x[1]}</button>`).join("")}</div>
     ${rateSort ? `<p class="muted" style="margin:0;font-size:.88rem">Ranked once a player has 3 games. Newer players are listed after them.</p>` : ""}
@@ -966,19 +1064,47 @@ function renderRecords(err){
       const k = p.key || nameKey(p.name);
       const sub = `${p.games || 0} ${p.games === 1 ? "game" : "games"} · ${p.wins || 0} ${p.wins === 1 ? "win" : "wins"}${counts[k] > 1 ? " · last played " + fmtDate(p.lastPlayed) : ""}`;
       return `<button type="button" class="rec-row" data-open="${id}"><span class="rk">${!rateSort || ranked(p) ? i + 1 : "·"}</span>${thumb(p)}<span><span class="nm">${escapeHtml(p.name)}</span><br><span class="sub">${sub}</span></span><span class="big">${sort[3](p)}<small>${sort[4]}</small></span></button>`;
-    }).join("") : `<p class="muted">${liveProfiles().length ? "No profile matches that name." : "No profiles yet. They're created at the end of each game."}</p>`}</div>`;
+    }).join("") : `<p class="muted">${liveProfiles().length ? "No profile matches that name." : "No profiles yet. They're created when a game is saved to the records."}</p>`}</div>`;
   const inp = $("recSearch");
   inp.addEventListener("input", () => { recState.q = inp.value; const pos = inp.selectionStart; renderRecords(); const n = $("recSearch"); n.focus(); try { n.setSelectionRange(pos, pos); } catch(_){} });
+}
+function renderGamesList(el, tabs, err){
+  const list = Object.entries(gamesCache).sort((a, b) => (b[1].at || 0) - (a[1].at || 0));
+  el.innerHTML = `${recordsTop()}
+    <h2 class="display">Saved games</h2>${tabs}
+    ${err ? `<p class="error">${escapeHtml(err)}</p>` : ""}
+    ${canMaintain() ? `<div><button class="btn small" type="button" data-rec="add-game">Add a past game</button></div>` : ""}
+    <div class="rec-list">${list.length ? list.map(([id, g], i) => {
+      const winners = (g.players || []).filter(e => e.won).map(e => profName(e.profileId, e.name));
+      const tw = g.winner === "traitors";
+      return `<button type="button" class="rec-row game-row" data-game="${id}"><span class="rk">${list.length - i}</span><span class="gdate"><b>${new Date(g.at).getDate()}</b><small>${new Date(g.at).toLocaleDateString(undefined, { month: "short" }).toUpperCase()}</small></span>
+        <span><span class="nm">${tw ? "The Traitors won" : "The Faithful won"}</span><br><span class="sub">${(g.players || []).length} players · ${fmtLong(g.at)}${g.source === "manual" ? " · added by hand" : ""}</span><br><span class="sub">Winners: ${escapeHtml(winners.slice(0, 6).join(", "))}${winners.length > 6 ? ` and ${winners.length - 6} more` : ""}</span></span>
+        <span class="big ${tw ? "tt" : "tf"}">${tw ? "T" : "F"}<small>WON</small></span></button>`;
+    }).join("") : `<p class="muted">No saved games yet. The host saves each game at the end, from the final reveal.</p>`}</div>`;
+}
+function renderGameDetail(el){
+  const g = gamesCache[recState.id], tw = g.winner === "traitors";
+  let chart = null; try { chart = g.chart ? JSON.parse(g.chart) : null; } catch(_){}
+  const rows = (g.players || []).slice().sort((a, b) => (b.won - a.won) || String(a.name).localeCompare(String(b.name)));
+  el.innerHTML = `<div class="rec-top"><span class="kick">The records · Saved game</span><button class="link" type="button" data-rec="list">All games</button></div>
+    <h2 class="display">${fmtLong(g.at)}</h2>
+    <div class="rec-tile"><div class="v ${tw ? "tt" : "tf"}">${tw ? "The Traitors won" : "The Faithful won"}</div><div class="l">${(g.players || []).length} players${g.source === "manual" ? " · added by hand" : ""}</div></div>
+    <div class="rec-sec">PLAYERS</div>
+    <div class="rec-hist">${rows.map(e => { const r = resolveProfile(e.profileId);
+      return `<div class="r g"><span>${r ? `<button class="link" type="button" data-open="${r}">${escapeHtml(profName(e.profileId, e.name))}</button>` : escapeHtml(e.name)}</span><span class="${e.role === "traitor" ? "tt" : "tf"}">${roleLabel(e)}${e.fate ? " · " + escapeHtml(e.fate) : ""}</span>${e.won ? "<b>Won</b>" : `<span class="muted">Lost</span>`}</div>`; }).join("")}</div>
+    ${(g.awards || []).length ? `<div class="rec-sec">AWARDS</div><div class="rec-hist">${g.awards.map(a => `<div class="r g"><span>${escapeHtml(a.title)}</span><span>${escapeHtml((a.names || []).join(", "))}</span><span class="muted">${escapeHtml(a.line || "")}</span></div>`).join("")}</div>` : ""}
+    ${chart ? `<div class="rec-sec">GAME CHART</div>${chartHtml(chart)}` : ""}
+    ${canMaintain() ? `<div class="rec-sec">GAME MAINTENANCE</div><div class="rec-maint"><p class="muted" style="margin:0;font-size:.88rem">Deleting a game also takes it off every player's record.</p><div class="line" id="mtConfirm"></div><div class="line"><button class="btn small danger" type="button" data-rec="delete-game">Delete this game</button></div></div>` : ""}`;
 }
 function renderRecordDetail(el){
   const id = recState.id, p = profilesCache[id];
   const n = k => p[k] || 0, aw = Object.entries(p.awards || {}).sort((a, b) => b[1] - a[1]);
   const tile = (v, l, cls) => `<div class="rec-tile"><div class="v ${cls || ""}">${v}</div><div class="l">${l}</div></div>`;
-  const back = recState.from === "player" ? `<button class="link" type="button" data-rec="wall">Back to the game</button>` : `<button class="link" type="button" data-rec="list">All players</button>`;
+  const back = recState.from === "player" ? `<button class="link" type="button" data-rec="wall">Back to the game</button>` : `<button class="link" type="button" data-rec="list">${recState.tab === "games" ? "All games" : "All players"}</button>`;
   const others = liveProfiles().filter(([oid]) => oid !== id).sort((a, b) => String(a[1].name).localeCompare(String(b[1].name)));
   el.innerHTML = `<div class="rec-top"><span class="kick">The records · Player</span>${back}</div>
     <div class="rec-hero"><div class="frame">${thumb(p)}</div><div><h2 class="display">${escapeHtml(p.name)}</h2>
-      <p class="muted" style="margin:4px 0 0">${n("games")} ${n("games") === 1 ? "game" : "games"}${p.createdAt ? " since " + fmtMonth(p.createdAt) : ""}<br>Last played ${fmtDate(p.lastPlayed)}</p></div></div>
+      <p class="muted" style="margin:4px 0 0">${n("games")} ${n("games") === 1 ? "game" : "games"}${p.createdAt ? " since " + fmtMonth(Math.min(p.createdAt, ...(p.history || []).map(h => h.at || Infinity))) : ""}<br>Last played ${fmtDate(p.lastPlayed)}</p></div></div>
     <div class="rec-sec">RECORD</div>
     <div class="rec-grid">${tile(n("wins"), "Wins · " + pct(n("wins"), n("games")) + "%")}${tile(n("tGames"), "Times a Traitor" + (n("recruited") ? ` (${n("recruited")} recruited)` : ""))}
       ${tile(n("fWins") + " / " + n("fGames"), "Wins as Faithful", "tf")}${tile(n("tWins") + " / " + n("tGames"), "Wins as Traitor", "tt")}</div>
@@ -991,7 +1117,8 @@ function renderRecordDetail(el){
     <div class="rec-sec">AWARDS</div>
     <div class="rec-aw">${aw.length ? aw.map(([t, c]) => `<span>${escapeHtml(t)}${c > 1 ? " ×" + c : ""}</span>`).join("") : `<p class="muted" style="margin:0">None yet</p>`}</div>
     <div class="rec-sec">RECENT GAMES</div>
-    <div class="rec-hist">${(p.history || []).length ? p.history.slice(0, 10).map(h => `<div class="r"><span class="muted">${fmtDate(h.at)}</span><span class="${h.role === "traitor" ? "tt" : "tf"}">${h.role === "traitor" ? (h.recruited ? "Traitor (recruited)" : "Traitor") : "Faithful"}${h.fate ? " · " + escapeHtml(h.fate) : ""}</span>${h.won ? "<b>Won</b>" : `<span class="muted">Lost</span>`}</div>`).join("") : `<p class="muted" style="margin:0">No games yet</p>`}</div>
+    <div class="rec-hist">${(p.history || []).length ? p.history.slice(0, 10).map(h => { const open = h.gid && gamesCache[h.gid] && recState.from !== "player";
+      return `<div class="r"><span class="muted">${open ? `<button class="link" type="button" data-game="${h.gid}">${fmtDate(h.at)}</button>` : fmtDate(h.at)}</span><span class="${h.role === "traitor" ? "tt" : "tf"}">${roleLabel(h)}${h.fate ? " · " + escapeHtml(h.fate) : ""}</span>${h.won ? "<b>Won</b>" : `<span class="muted">Lost</span>`}</div>`; }).join("") : `<p class="muted" style="margin:0">No games yet</p>`}</div>
     ${canMaintain() ? `<div class="rec-sec">PROFILE MAINTENANCE</div>
     <div class="rec-maint">
       <form class="line" data-maint="rename"><div class="field"><label for="mtName">Name</label><input id="mtName" maxlength="28" value="${escapeHtml(p.name)}"></div><button class="btn small" type="submit">Rename</button></form>
@@ -1009,33 +1136,131 @@ function renderRecordDetail(el){
     });
   }
 }
+let addProfilePhoto = null;
+function renderAddProfile(el){
+  addProfilePhoto = null;
+  el.innerHTML = `<div class="rec-top"><span class="kick">The records · New profile</span><button class="link" type="button" data-rec="list">All players</button></div>
+    <h2 class="display">Add a profile</h2>
+    <p class="muted" style="margin:0">For someone who played before the records began, or before they had a profile. Their games can be added with "Add a past game".</p>
+    <form class="rec-maint" data-maint="add-profile">
+      <div class="field"><label for="apName">Name</label><input id="apName" maxlength="28" required></div>
+      <div class="field"><label for="apPhoto">Portrait (optional)</label><input id="apPhoto" type="file" accept="image/*"></div>
+      <p class="error" id="apError" role="alert"></p>
+      <div class="line"><button class="btn solid" type="submit">Add the profile</button></div>
+    </form>`;
+  $("apPhoto").addEventListener("change", async e => {
+    const f = e.target.files && e.target.files[0]; if (!f) return;
+    try { addProfilePhoto = await toPortrait(f); } catch(_){ $("apError").textContent = "That file couldn't be read as a photo."; }
+  });
+}
+// A past game added by hand: who played, their role, how their game ended, and the awards.
+function readGameForm(){
+  const f = recState.form; if (!f || !$("agDate")) return;
+  f.date = $("agDate").value; f.winner = $("agWinner").value;
+  f.rows = Array.from(document.querySelectorAll("[data-agrow]")).map(r => ({ pid: r.querySelector(".ag-p").value, role: r.querySelector(".ag-r").value, fate: r.querySelector(".ag-f").value }));
+  f.awards = Array.from(document.querySelectorAll("[data-agaw]")).map(r => ({ title: r.querySelector(".ag-t").value, pid: r.querySelector(".ag-w").value }));
+}
+const FATES = [["reached the end", "Reached the end"], ["murdered", "Murdered"], ["banished", "Banished"], ["banished at the Fire Pit", "Banished at the Fire Pit"], ["culled", "Culled (murdered by Traitors as a Traitor)"]];
+function renderAddGame(el){
+  const f = recState.form || (recState.form = { date: new Date().toISOString().slice(0, 10), winner: "faithful", rows: Array.from({ length: 6 }, () => ({ pid: "", role: "faithful", fate: "reached the end" })), awards: [] });
+  const profs = liveProfiles().sort((a, b) => String(a[1].name).localeCompare(String(b[1].name)));
+  const popts = sel => `<option value="">Choose a player…</option>` + profs.map(([id, p]) => `<option value="${id}" ${id === sel ? "selected" : ""}>${escapeHtml(p.name)}${p.lastPlayed ? " · last played " + fmtDate(p.lastPlayed) : ""}</option>`).join("");
+  const opt = (v, l, cur) => `<option value="${v}" ${v === cur ? "selected" : ""}>${l}</option>`;
+  el.innerHTML = `<div class="rec-top"><span class="kick">The records · Past game</span><button class="link" type="button" data-rec="list">All games</button></div>
+    <h2 class="display">Add a past game</h2>
+    <p class="muted" style="margin:0">Everyone in the game needs a profile first. Votes from hand-added games aren't known, so they don't change detective rates.</p>
+    <form class="rec-maint" data-maint="add-game">
+      <div class="line"><div class="field"><label for="agDate">Date played</label><input id="agDate" type="date" value="${escapeHtml(f.date)}" required></div>
+        <div class="field"><label for="agWinner">Who won</label><select id="agWinner">${opt("faithful", "The Faithful", f.winner)}${opt("traitors", "The Traitors", f.winner)}</select></div></div>
+      <div class="rec-sec">PLAYERS</div>
+      ${f.rows.map((r, i) => `<div class="ag-row" data-agrow="${i}">
+        <div class="field"><label>Player ${i + 1}</label><select class="ag-p">${popts(r.pid)}</select></div>
+        <div class="field"><label>Role</label><select class="ag-r">${opt("faithful", "Faithful", r.role)}${opt("traitor", "Traitor", r.role)}${opt("recruited", "Recruited Traitor", r.role)}</select></div>
+        <div class="field"><label>How it ended</label><select class="ag-f">${FATES.map(([v, l]) => opt(v, l, r.fate)).join("")}</select></div>
+        <button class="link" type="button" data-rec="ag-del" data-i="${i}" aria-label="Remove player ${i + 1}">Remove</button></div>`).join("")}
+      <div class="line"><button class="btn small" type="button" data-rec="ag-add">Add another player</button></div>
+      <div class="rec-sec">AWARDS (OPTIONAL)</div>
+      ${f.awards.map((a, i) => `<div class="ag-row aw" data-agaw="${i}">
+        <div class="field"><label>Award</label><select class="ag-t">${AWARD_TITLES.map(t => opt(t, t, a.title)).join("")}</select></div>
+        <div class="field"><label>Won by</label><select class="ag-w">${popts(a.pid)}</select></div>
+        <button class="link" type="button" data-rec="ag-awdel" data-i="${i}">Remove</button></div>`).join("")}
+      <div class="line"><button class="btn small" type="button" data-rec="ag-awadd">Add an award</button></div>
+      <p class="error" id="agError" role="alert"></p>
+      <div class="line"><button class="btn solid" type="submit">Save the game</button></div>
+    </form>`;
+}
+async function saveManualGame(){
+  readGameForm();
+  const f = recState.form, err = m => { $("agError").textContent = m; };
+  const rows = f.rows.filter(r => r.pid);
+  if (!f.date) return err("Choose the date the game was played.");
+  if (rows.length < 3) return err("Add at least 3 players.");
+  if (new Set(rows.map(r => r.pid)).size < rows.length) return err("Someone is listed twice. Each player can only appear once.");
+  if (!rows.some(r => r.role !== "faithful")) return err("Mark at least one player as a Traitor.");
+  if (f.awards.some(a => a.pid && !rows.some(r => r.pid === a.pid))) return err("An award is given to someone who isn't in the player list.");
+  const at = new Date(f.date + "T20:00:00").getTime();
+  const gid = "m" + Date.now().toString(36);
+  const entries = rows.map(r => {
+    const traitor = r.role !== "faithful", won = (f.winner === "traitors") === traitor, p = profilesCache[r.pid];
+    const end = r.fate === "reached the end", fp = end || r.fate === "banished at the Fire Pit";
+    const d = { games: 1, wins: won ? 1 : 0, fGames: traitor ? 0 : 1, fWins: !traitor && won ? 1 : 0, tGames: traitor ? 1 : 0, tWins: traitor && won ? 1 : 0,
+      recruited: r.role === "recruited" ? 1 : 0, murdered: r.fate === "murdered" ? 1 : 0, banished: r.fate.startsWith("banished") ? 1 : 0, culled: r.fate === "culled" ? 1 : 0,
+      firePit: fp ? 1 : 0, fpWins: end && won ? 1 : 0 };
+    Object.keys(d).forEach(k => { if (!d[k]) delete d[k]; });
+    return { profileId: r.pid, name: p ? p.name : "?", role: traitor ? "traitor" : "faithful", recruited: r.role === "recruited", fate: r.fate, won, delta: d,
+      awards: f.awards.filter(a => a.pid === r.pid).map(a => a.title) };
+  });
+  try {
+    await applyEntries(gid, at, entries);
+    const awards = f.awards.filter(a => a.pid).map(a => ({ title: a.title, line: "", names: [profName(a.pid)] }));
+    await putGame(gid, gameRecord(gid, at, "manual", f.winner, entries, awards, null));
+    recState.form = null; recState.view = "game"; recState.id = gid; recState.tab = "games";
+    toast("Game added to the records"); renderRecords(); window.scrollTo(0, 0);
+  } catch(_){ err("The game didn't save. Check your connection and try again."); }
+}
 function mergeProfiles(src, dst){
   const a = profilesCache[src], b = JSON.parse(JSON.stringify(profilesCache[dst]));
   PROFILE_NUMS.forEach(k => b[k] = (b[k] || 0) + (a[k] || 0));
   b.awards = b.awards || {}; Object.entries(a.awards || {}).forEach(([t, c]) => b.awards[t] = (b.awards[t] || 0) + c);
   b.history = (b.history || []).concat(a.history || []).sort((x, y) => y.at - x.at).slice(0, 30);
-  b.gamesDone = Array.from(new Set((b.gamesDone || []).concat(a.gamesDone || []))).slice(-100);
+  b.gamesDone = Array.from(new Set((b.gamesDone || []).concat(a.gamesDone || []))).slice(-200);
   b.createdAt = Math.min(b.createdAt || Infinity, a.createdAt || Infinity); if (!isFinite(b.createdAt)) b.createdAt = Date.now();
   b.lastPlayed = Math.max(b.lastPlayed || 0, a.lastPlayed || 0) || null;
   if (!b.photo) b.photo = a.photo || null;
   return b;
 }
 $("recordsView").addEventListener("click", async e => {
+  const tabB = e.target.closest("[data-tab]"); if (tabB){ recState.tab = tabB.dataset.tab; recState.view = "list"; renderRecords(); return; }
   const sortB = e.target.closest("[data-sort]"); if (sortB){ recState.sort = sortB.dataset.sort; renderRecords(); return; }
   const open = e.target.closest("[data-open]"); if (open){ recState.view = "detail"; recState.id = open.dataset.open; renderRecords(); window.scrollTo(0, 0); return; }
+  const og = e.target.closest("[data-game]"); if (og){ recState.view = "game"; recState.id = og.dataset.game; recState.tab = "games"; renderRecords(); window.scrollTo(0, 0); return; }
   const b = e.target.closest("[data-rec]"); if (!b) return;
   const a = b.dataset.rec;
-  if (a === "list"){ recState.view = "list"; recState.id = null; renderRecords(); window.scrollTo(0, 0); }
-  else if (a === "wall"){ recState = { view: "list", id: null, sort: "winrate", q: "", from: null }; show("wallView"); renderWall(); }
+  if (a === "list"){ recState.view = "list"; recState.id = null; recState.form = null; renderRecords(); window.scrollTo(0, 0); }
+  else if (a === "wall"){ recState = { view: "list", tab: "players", id: null, sort: "winrate", q: "", from: null }; show("wallView"); renderWall(); }
   else if (a === "leave") leaveCastle();
-  else if (a === "trial-back"){ recState = { view: "list", id: null, sort: "winrate", q: "", from: null }; enterTrial(); }
+  else if (a === "trial-back"){ recState = { view: "list", tab: "players", id: null, sort: "winrate", q: "", from: null }; enterTrial(); }
+  else if (a === "add-profile"){ recState.view = "addProfile"; renderRecords(); window.scrollTo(0, 0); }
+  else if (a === "add-game"){ recState.view = "addGame"; recState.form = null; renderRecords(); window.scrollTo(0, 0); }
+  else if (a === "ag-add"){ readGameForm(); recState.form.rows.push({ pid: "", role: "faithful", fate: "reached the end" }); renderRecords(); }
+  else if (a === "ag-del"){ readGameForm(); recState.form.rows.splice(+b.dataset.i, 1); renderRecords(); }
+  else if (a === "ag-awadd"){ readGameForm(); recState.form.awards.push({ title: AWARD_TITLES[0], pid: "" }); renderRecords(); }
+  else if (a === "ag-awdel"){ readGameForm(); recState.form.awards.splice(+b.dataset.i, 1); renderRecords(); }
   else if (a === "delete"){
-    $("mtConfirm").innerHTML = `<span>Delete ${escapeHtml(profilesCache[recState.id].name)} and every game on their record? This can't be undone.</span><button class="btn small danger" type="button" data-rec="delete-yes">Yes, delete</button><button class="link" type="button" data-rec="cancel">Cancel</button>`;
+    $("mtConfirm").innerHTML = `<span>Delete ${escapeHtml(profilesCache[recState.id].name)} and every game on their record? Their games stay in Saved games. This can't be undone.</span><button class="btn small danger" type="button" data-rec="delete-yes">Yes, delete</button><button class="link" type="button" data-rec="cancel">Cancel</button>`;
+  }
+  else if (a === "delete-game"){
+    $("mtConfirm").innerHTML = `<span>Delete this game and take it off every player's record? This can't be undone.</span><button class="btn small danger" type="button" data-rec="delete-game-yes">Yes, delete</button><button class="link" type="button" data-rec="cancel">Cancel</button>`;
   }
   else if (a === "cancel") $("mtConfirm").innerHTML = "";
   else if (a === "delete-yes"){
     try { await dropProfile(recState.id); toast("Profile deleted"); recState.view = "list"; recState.id = null; renderRecords(); }
     catch(_){ toast("That profile couldn't be deleted. Try again."); }
+  }
+  else if (a === "delete-game-yes"){
+    const g = gamesCache[recState.id]; if (!g) return;
+    try { await removeGameFromProfiles(g); await dropGame(recState.id); toast("Game deleted"); recState.view = "list"; recState.id = null; renderRecords(); }
+    catch(_){ toast("That game couldn't be deleted. Try again."); }
   }
   else if (a === "merge-yes"){
     const src = recState.id, dst = b.dataset.to; if (!profilesCache[dst]) return;
@@ -1050,6 +1275,15 @@ $("recordsView").addEventListener("click", async e => {
 $("recordsView").addEventListener("submit", async e => {
   const f = e.target.closest("[data-maint]"); if (!f) return;
   e.preventDefault();
+  if (f.dataset.maint === "add-game"){ await saveManualGame(); return; }
+  if (f.dataset.maint === "add-profile"){
+    const name = $("apName").value.trim().replace(/\s+/g, " ");
+    if (!name){ $("apError").textContent = "Enter a name."; return; }
+    const pid = newProfileId();
+    try { await putProfile(pid, blankProfile(name, addProfilePhoto)); toast("Profile added"); recState.view = "detail"; recState.id = pid; renderRecords(); window.scrollTo(0, 0); }
+    catch(_){ $("apError").textContent = "The profile didn't save. Try again."; }
+    return;
+  }
   const id = recState.id, p = profilesCache[id]; if (!p) return;
   if (f.dataset.maint === "rename"){
     const name = $("mtName").value.trim().replace(/\s+/g, " ");
@@ -1430,7 +1664,7 @@ function renderGameBar(){
     const tr = Object.values(roleMap()).filter(r => r === "traitor").length;
     bar.innerHTML = `<div class="lead"><span class="kicker">Game in progress</span><span class="big">${tr} Traitors walk among ${g.players || n}</span><span class="muted">Roles show under each portrait. Hide them before you put this screen where players can see it.</span>${recommendHtml()}</div>
       <div class="acts">${voteBusy() || turretOrMurderBusy() || fireLive(fireState()) ? "" : `<button class="btn solid" data-act="vote" ${livingIds().length >= 3 ? "" : "disabled"}>Start vote</button>${doubleUsed() || smallParty() ? "" : `<button class="btn small danger" data-act="double" ${livingIds().length >= 4 ? "" : "disabled"}>Double banishment</button>`}<button class="btn danger" data-act="turret">Turret</button>${ghostModeOn() && !ghostMeta().voteUsed ? `<button class="btn small ghost-btn" data-act="ghost-vote" ${ghostIds().length && livingIds().length >= 3 ? "" : "disabled"}>Ghost vote</button>` : ""}<button class="btn small danger" data-act="special" aria-pressed="${specialOpen}">Special murders</button>${ghostMeta().reviveUsed ? "" : `<button class="btn small" data-act="revive-open" ${reviveIds().length ? "" : "disabled"}>Revive</button>`}${fireOpen() ? `<button class="btn fire-btn" data-act="firepit">${livingIds().length <= 2 ? "Final reveal" : "Fire Pit"}</button>` : ""}`}${hostPlaying() ? `<button class="btn small solid" data-act="as-player">My player screen</button>` : ""}<button class="btn small" data-act="announce">Announcement</button><button class="btn small" data-act="powers" aria-pressed="${powersOpen}">Powers</button><button class="btn small" data-act="toggle-roles" aria-pressed="${hideRoles}">${hideRoles ? "Show roles" : "Hide roles"}</button>${gbConfirm === "end"
-        ? `<span>End the game and clear all roles?</span><button class="btn small danger" data-act="end-yes">Yes, end</button><button class="link" data-act="cancel">Cancel</button>`
+        ? (unsavedFinishedGame() ? `<span>This game isn't saved to the records yet. End it anyway?</span><button class="btn small solid" data-act="save-records" ${savingGame ? "disabled" : ""}>${savingGame ? "Saving…" : "Save to the records"}</button><button class="btn small danger" data-act="end-yes">End without saving</button><button class="link" data-act="cancel">Cancel</button>` : `<span>End the game and clear all roles?</span><button class="btn small danger" data-act="end-yes">Yes, end</button><button class="link" data-act="cancel">Cancel</button>`)
         : `<button class="btn small danger" data-act="end">End game</button>`}</div>`;
   } else if (!g.started){
     bar.innerHTML = `<div class="lead"><span class="kicker">Before the game</span><span class="big">Wait for the host</span><span class="muted">Roles are dealt in secret when the host starts the game. Your role will appear here, for your eyes only.</span></div>`;
@@ -1462,6 +1696,7 @@ $("gameBar").addEventListener("click", e => {
   else if (a === "cancel"){ gbConfirm = null; renderWall(); }
   else if (a === "start-yes") startGame();
   else if (a === "end-yes") endGame();
+  else if (a === "save-records") saveGameToRecords();
   else if (a === "toggle-roles"){ hideRoles = !hideRoles; renderWall(); }
   else if (a === "reveal"){ revealed = true; renderWall(); }
   else if (a === "hide"){ revealed = false; renderWall(); }
@@ -4286,7 +4521,6 @@ async function finaleAutomation(f){
     if (now >= f.doneAt + FINALE_WAIT_MS + (plan.traitorsLeft.length ? 3000 : 0)){
       const awards = computeAwards(plan);
       await putFire({ ...f, winner: plan.winner, traitorsLeft: plan.traitorsLeft, allRoles: plan.allRoles, ghostResults: ghostResults(plan.allRoles), awards });
-      updateProfilesAtEnd(plan, awards).catch(e => { console.error("Profiles didn't update", e); toast("Player profiles didn't update. Check your connection."); });
     }
     return;
   }
@@ -4359,7 +4593,7 @@ function renderFire(force){
   const inGame = f.players.includes(myId());
   const choicesLive = host ? fireChoices(f) : {};
   const key = JSON.stringify([f.round, f.phase, f.decided, f.outcome, host, player, screen, mine, fireSaving, inGame, choicesLive, ownRole(),
-    f.current, f.tappedAt, f.shownAt, f.done, f.winner, f.awardMode, f.awardShown, (f.awardsRevealed || []).length, f.awardsBoard, isTrial() ? (trialFpicks[TRIAL_ME] || {}).revealRole : null]);
+    f.current, f.tappedAt, f.shownAt, f.done, f.winner, f.awardMode, f.awardShown, (f.awardsRevealed || []).length, f.awardsBoard, isTrial() ? (trialFpicks[TRIAL_ME] || {}).revealRole : null, host ? gameSaved() + ":" + savingGame : null]);
   if (key === fireKey && !force) return;
   fireKey = key;
   const kick = `<span class="kicker">The Fire Pit · Round ${f.round}</span>`;
@@ -4415,7 +4649,7 @@ function renderFire(force){
       } else {
         html = `<span class="kicker">The end</span><h3 class="final-headline ${tw ? "final-traitor" : "final-faithful"}">${headline}</h3>
           <div class="fire-row winners">${winners.map(id => firePortrait(id, tw ? "TRAITOR" : "FAITHFUL", tw ? "traitor" : "")).join("")}</div>
-          <p class="stage-lede">${sub}</p>${player && !host ? (() => { const myTeam = ownRole(); const won = myTeam ? ((myTeam === "traitor") === tw) : null; return won === null ? "" : `<div class="verdict ${won ? "role-faithful" : "role-traitor"}">${won ? "You won." : "You lost."}</div>`; })() : ""}${ghostResultsHtml(f.ghostResults)}${host ? ((f.awards || []).length ? `<div class="acts"><button class="btn solid" type="button" data-fire="awards">Present the awards</button><button class="btn small" type="button" data-fire="chart">Game chart</button></div>` : `<div class="acts"><button class="btn small" type="button" data-fire="chart">Game chart</button></div><p class="muted" style="margin:0">Use End game in your host bar to return to the lobby.</p>`) : ""}`;
+          <p class="stage-lede">${sub}</p>${player && !host ? (() => { const myTeam = ownRole(); const won = myTeam ? ((myTeam === "traitor") === tw) : null; return won === null ? "" : `<div class="verdict ${won ? "role-faithful" : "role-traitor"}">${won ? "You won." : "You lost."}</div>`; })() : ""}${ghostResultsHtml(f.ghostResults)}${host ? ((f.awards || []).length ? `<div class="acts"><button class="btn solid" type="button" data-fire="awards">Present the awards</button><button class="btn small" type="button" data-fire="chart">Game chart</button>${saveRecordsBtn()}</div>` : `<div class="acts"><button class="btn small" type="button" data-fire="chart">Game chart</button>${saveRecordsBtn()}</div><p class="muted" style="margin:0">Use End game in your host bar to return to the lobby.</p>`) : ""}`;
       }
     } else if (player && !host && !screen && screenOn()){
       const myTurn = f.current === meId && !f.tappedAt;
@@ -4477,6 +4711,7 @@ $("fireStage").addEventListener("click", e => {
   else if (a === "awards") startAwards();
   else if (a === "awards-board") showAwardsBoard();
   else if (a === "chart") setChartOpen(!chartOpen);
+  else if (a === "save-records") saveGameToRecords();
   else if (a === "force-reveal") forceFinaleReveal();
 });
 setInterval(() => { fireAutomation(); }, 300);
@@ -5270,7 +5505,7 @@ function awardsHtml(f, view){
     return `<span class="kicker">The awards · ${done.length} revealed</span><h3>Present the awards</h3>
       <p class="muted" style="margin:0">Only you can see this list. Reveal each award when you're ready.</p>
       <div class="award-list">${rows}</div>
-      <div class="acts"><button class="btn small" type="button" data-fire="awards-board" ${done.length ? "" : "disabled"}>Show the winners and awards</button><button class="btn small" type="button" data-fire="chart">Game chart</button></div>
+      <div class="acts"><button class="btn small" type="button" data-fire="awards-board" ${done.length ? "" : "disabled"}>Show the winners and awards</button><button class="btn small" type="button" data-fire="chart">Game chart</button>${saveRecordsBtn()}</div>
       <p class="muted" style="margin:0">Use End game in your host bar to return to the lobby.</p>`;
   }
   if (view === "phone"){
