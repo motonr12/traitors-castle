@@ -302,6 +302,7 @@ body.shake #svShieldOverlay .betrayal-card{animation:betrayal-shake .8s cubic-be
 .rec-row .big.tf{color:#9fc2a4}.rec-row .big.tt{color:#e9a59f}
 .rec-hist .r.g{grid-template-columns:minmax(0,1fr) minmax(0,1.4fr) auto}
 .rec-hist .link{font-size:inherit}
+.rec-hist .place{display:inline-block;min-width:1.6em;font-family:var(--font-display);color:var(--brass)}
 .ag-row{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr) minmax(0,1.2fr) auto;gap:10px;align-items:end;padding-bottom:10px;border-bottom:1px solid #2a312c}
 .ag-row.aw{grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto}
 @media (max-width:560px){.ag-row,.ag-row.aw{grid-template-columns:1fr 1fr}.ag-row .field:first-child{grid-column:1/-1}}
@@ -660,6 +661,7 @@ details.ghost-block > summary:focus-visible{outline:2px solid var(--parchment);o
     <section id="chartStage" class="stage chart-stage" hidden></section>
     <section id="turretStage" class="stage turret-stage" hidden aria-live="polite"></section>
     <section id="svoteStage" class="stage svote-stage" hidden aria-live="polite"></section>
+    <section id="rvoteStage" class="stage svote-stage" hidden aria-live="polite"></section>
     <section id="voteStage" class="stage" hidden aria-live="polite"></section>
     <section id="fireStage" class="stage fire-stage" hidden aria-live="polite"></section>
     <section id="gameBar" class="gamebar" hidden aria-live="polite"></section>
@@ -736,6 +738,7 @@ let game = { started:false }, roles = {}, myRole = null;   // live game
 let statusAt = {}, statusRoles = {}, myAllies = [], myRecruitedRound = null, myRevivedRound = null;                        // revealed roles, fellow traitors
 let liveVote = null, liveVotes = {}, myLiveVote = null;     // voting
 let gbConfirm = null, revealed = false, hideRoles = false;  // local UI state
+let liveRvote = null, rvKey = "";   // the revive vote (see "the revive vote" below)
 let msgOpen = false;   // the Turret's "secret message" gate, kept apart from the role card
 /* ---------- player profiles: a career record for every name, across games ----------
    A profile is its own record (profiles/{id}); the name is only a label, so two people can both be "Maya".
@@ -823,9 +826,9 @@ function gameFates(plan){
   const s = statsNow(), ev = s.events || [], start = s.startRoles || {};
   let alive = Object.keys(start).length || allPlayers().length;
   const out = {}; const get = id => out[id] || (out[id] = { elims: [], revived: 0, recruited: false, shieldSaves: 0 });
-  let fp = null;
+  let fp = null, seq = 0;
   ev.forEach(e => {
-    if (e.type === "elim"){ get(e.id).elims.push({ state: e.state, role: e.role, at: alive }); alive--; }
+    if (e.type === "elim"){ get(e.id).elims.push({ state: e.state, role: e.role, at: alive, seq: ++seq }); alive--; }
     else if (e.type === "revive"){ get(e.id).revived++; alive++; }
     else if (e.type === "night" && e.kind === "recruit" && e.id) get(e.id).recruited = true;
     else if (e.type === "night" && e.kind === "shielded" && e.id) get(e.id).shieldSaves++;
@@ -835,6 +838,7 @@ function gameFates(plan){
   Object.keys(plan.allRoles).forEach(id => {
     const f = get(id), last = f.elims[f.elims.length - 1];
     f.firePit = !!(fp && fp.players.includes(id));
+    f.out = !st[id] ? null : (last ? last.seq : 0);
     f.end = !st[id];
     if (f.end) f.fate = f.firePit ? "reached the end" : "survived";
     else if (!last) f.fate = st[id] === "murdered" ? "murdered" : "banished";
@@ -890,7 +894,7 @@ async function openMyRecord(pid){
 /* --- saved games: the host saves a finished game to the records; the records host can add past games --- */
 let gamesCache = {}, gamesSub = null, savingGame = false;
 const TRIAL_GAMES_KEY = "traitors.trialGames";
-const AWARD_TITLES = ["Bloodhound","Blind as a Bat","Most Wanted","Under the Radar","On the Menu","Untouchable","Grim Reaper","People's Champion","Guardian Angel","Close Call","Perfect Game"];
+const AWARD_TITLES = ["Bloodhound","Blind as a Bat","Most Wanted","Under the Radar","On the Menu","Untouchable","Grim Reaper","People's Champion","Guardian Angel","Close Call","Perfect Game","First Blood"];
 function trialGames(){ try { return JSON.parse(store.get(TRIAL_GAMES_KEY) || "{}") || {}; } catch(_){ return {}; } }
 function saveTrialGames(m){ try { localStorage.setItem(TRIAL_GAMES_KEY, JSON.stringify(m)); } catch(_){ toast("Trial games are too big to keep on this device"); } }
 async function loadGames(){
@@ -991,7 +995,7 @@ async function removeGameFromProfiles(g){
 }
 const gameRecord = (gid, at, source, winner, entries, awards, chart) => ({
   gid, at, source, winner, savedAt: Date.now(), winRule: 2,
-  players: entries.map(e => ({ profileId: e.profileId, name: e.name, role: e.role, recruited: !!e.recruited, fate: e.fate || "", won: !!e.won, awards: e.awards || [], delta: e.delta || {} })),
+  players: entries.map(e => ({ profileId: e.profileId, name: e.name, role: e.role, recruited: !!e.recruited, fate: e.fate || "", won: !!e.won, out: e.out ?? null, awards: e.awards || [], delta: e.delta || {} })),
   awards: awards || [], chart: chart || null
 });
 
@@ -1020,7 +1024,7 @@ async function saveGameToRecords(){
         shieldSaves: fate.shieldSaves || 0, murderPicks: num("murderPicks", id), closeCalls: num("closeCalls", id) };
       fate.elims.forEach(e => { if (e.state === "murdered"){ if (e.role === "traitor") d.culled++; else d.murdered++; } else d.banished++; });
       Object.keys(d).forEach(k => { if (!d[k]) delete d[k]; });
-      return { playerId: id, profileId: pid, name: p.name, photo: p.photo, role: fin, recruited, fate: fate.fate || "", won, teamWon, delta: d,
+      return { playerId: id, profileId: pid, name: p.name, photo: p.photo, role: fin, recruited, fate: fate.fate || "", won, teamWon, out: fate.out ?? null, delta: d,
         awards: awards.filter(a => (a.ids || []).includes(id)).map(a => a.title) };
     });
     await loadProfiles();
@@ -1057,6 +1061,7 @@ const SORTS = [
   ["winrate", "Win rate", p => p.games ? p.wins / p.games : -1, p => p.games ? pct(p.wins, p.games) + "%" : "—", "WON"],
   ["games", "Games", p => p.games || 0, p => String(p.games || 0), "GAMES"],
   ["detective", "Detective", p => p.cast ? p.tvotes / p.cast : -1, p => p.cast ? pct(p.tvotes, p.cast) + "%" : "—", "ON TRAITORS"],
+  ["fwins", "Faithful wins", p => p.fWins || 0, p => String(p.fWins || 0), "FAITHFUL WINS"],
   ["twins", "Traitor wins", p => p.tWins || 0, p => String(p.tWins || 0), "TRAITOR WINS"],
   ["awards", "Awards", p => Object.values(p.awards || {}).reduce((a, b) => a + b, 0), p => String(Object.values(p.awards || {}).reduce((a, b) => a + b, 0)), "AWARDS"]
 ];
@@ -1115,16 +1120,29 @@ function renderGamesList(el, tabs, err){
         <span class="big ${tw ? "tt" : "tf"}">${tw ? "T" : "F"}<small>WON</small></span></button>`;
     }).join("") : `<p class="muted">No saved games yet. The host saves each game at the end, from the final reveal.</p>`}</div>`;
 }
+// Placement: winners first, then everyone else still standing at the end, then the rest from the last one out
+// to the first. Hand-added games only know "out at N", so a smaller N means they lasted longer.
+function placementOrder(list){
+  const atN = e => { const m = /at (\d+)/.exec(e.fate || ""); return m ? +m[1] : null; };
+  const stage = e => SURVIVED(e.fate) ? 0 : /fire pit/i.test(e.fate || "") ? 1 : 2;
+  return list.map((e, i) => ({ e, i })).sort((A, B) => {
+    const a = A.e, b = B.e;
+    return (!!b.won - !!a.won) || (stage(a) - stage(b))
+      || ((a.out != null && b.out != null) ? (b.out - a.out) : 0)
+      || ((atN(a) != null && atN(b) != null) ? (atN(a) - atN(b)) : (atN(a) == null) - (atN(b) == null))
+      || (A.i - B.i);
+  }).map(x => x.e);
+}
 function renderGameDetail(el){
   const g = gamesCache[recState.id], tw = g.winner === "traitors";
   let chart = null; try { chart = g.chart ? JSON.parse(g.chart) : null; } catch(_){}
-  const rows = (g.players || []).slice().sort((a, b) => (b.won - a.won) || String(a.name).localeCompare(String(b.name)));
+  const rows = placementOrder(g.players || []);
   el.innerHTML = `<div class="rec-top"><span class="kick">The records · Saved game</span><button class="link" type="button" data-rec="list">All games</button></div>
     <h2 class="display">${fmtLong(g.at)}</h2>
     <div class="rec-tile"><div class="v ${tw ? "tt" : "tf"}">${tw ? "The Traitors won" : "The Faithful won"}</div><div class="l">${(g.players || []).length} players${g.source === "manual" ? " · added by hand" : ""}</div></div>
     <div class="rec-sec">PLAYERS</div>
-    <div class="rec-hist">${rows.map(e => { const r = resolveProfile(e.profileId);
-      return `<div class="r g"><span>${r ? `<button class="link" type="button" data-open="${r}">${escapeHtml(profName(e.profileId, e.name))}</button>` : escapeHtml(e.name)}</span><span class="${e.role === "traitor" ? "tt" : "tf"}">${roleLabel(e)}${e.fate ? " · " + escapeHtml(e.fate) : ""}</span>${e.won ? "<b>Won</b>" : `<span class="muted">Lost</span>`}</div>`; }).join("")}</div>
+    <div class="rec-hist">${rows.map((e, i) => { const r = resolveProfile(e.profileId);
+      return `<div class="r g"><span><span class="place">${i + 1}</span>${r ? `<button class="link" type="button" data-open="${r}">${escapeHtml(profName(e.profileId, e.name))}</button>` : escapeHtml(e.name)}</span><span class="${e.role === "traitor" ? "tt" : "tf"}">${roleLabel(e)}${e.fate ? " · " + escapeHtml(e.fate) : ""}</span>${e.won ? "<b>Won</b>" : `<span class="muted">Lost</span>`}</div>`; }).join("")}</div>
     ${(g.awards || []).length ? `<div class="rec-sec">AWARDS</div><div class="rec-hist">${g.awards.map(a => `<div class="r g"><span>${escapeHtml(a.title)}</span><span>${escapeHtml((a.names || []).join(", "))}</span><span class="muted">${escapeHtml(a.line || "")}</span></div>`).join("")}</div>` : ""}
     ${chart ? `<div class="rec-sec">GAME CHART</div>${chartHtml(chart)}` : ""}
     ${canMaintain() ? `<div class="rec-sec">GAME MAINTENANCE</div><div class="rec-maint"><p class="muted" style="margin:0;font-size:.88rem">Deleting a game also takes it off every player's record.</p><div class="line" id="mtConfirm"></div><div class="line"><button class="btn small danger" type="button" data-rec="delete-game">Delete this game</button></div></div>` : ""}`;
@@ -1158,10 +1176,14 @@ function renderRecordDetail(el){
       <div class="line"><div class="field"><label for="mtPhoto">Portrait</label><input id="mtPhoto" type="file" accept="image/*"></div></div>
       <form class="line" data-maint="merge"><div class="field"><label for="mtMerge">Merge this profile into</label><select id="mtMerge"><option value="">Choose a profile…</option>${others.map(([oid, o]) => `<option value="${oid}">${escapeHtml(o.name)} · ${o.games || 0} games · last played ${fmtDate(o.lastPlayed)}</option>`).join("")}</select></div><button class="btn small" type="submit">Merge</button></form>
       <p class="muted" style="margin:0;font-size:.88rem">Merging adds all of ${escapeHtml(p.name)}'s games and awards to the profile you choose, then removes this one.</p>
+      <form class="line" data-maint="add-award"><div class="field"><label for="mtAward">Add an award</label><select id="mtAward">${AWARD_TITLES.map(t => `<option>${escapeHtml(t)}</option>`).join("")}<option value="__other">Another award…</option></select></div>
+        <div class="field" id="mtAwardOtherWrap" hidden><label for="mtAwardOther">Award name</label><input id="mtAwardOther" maxlength="40"></div><button class="btn small" type="submit">Add award</button></form>
+      ${aw.length ? `<div class="line">${aw.map(([t, c]) => `<button class="link" type="button" data-rec="aw-minus" data-t="${escapeHtml(t)}">Remove one ${escapeHtml(t)}${c > 1 ? " (" + c + ")" : ""}</button>`).join("")}</div>` : ""}
       <div class="line" id="mtConfirm"></div>
       <div class="line"><button class="btn small danger" type="button" data-rec="delete">Delete this profile</button></div>
     </div>` : ""}`;
   if (canMaintain()){
+    $("mtAward").addEventListener("change", () => { $("mtAwardOtherWrap").hidden = $("mtAward").value !== "__other"; });
     $("mtPhoto").addEventListener("change", async e => {
       const f = e.target.files && e.target.files[0]; if (!f) return;
       try { const ph = await toPortrait(f); await putProfile(id, { ...profilesCache[id], photo: ph }); toast("Portrait updated"); renderRecords(); }
@@ -1304,7 +1326,7 @@ async function saveImport(){
       const x = d.players[i];
       let pid = d.map[i];
       if (pid === "new"){ pid = newProfileId(); await putProfile(pid, blankProfile(x.name, null)); }
-      entries.push({ profileId: pid, name: profilesCache[pid].name, role: x.role === "traitor" ? "traitor" : "faithful", recruited: !!x.recruited, fate: x.fate || "", won: !!x.won, delta: x.delta || {}, awards: x.awards || [] });
+      entries.push({ profileId: pid, name: profilesCache[pid].name, role: x.role === "traitor" ? "traitor" : "faithful", recruited: !!x.recruited, fate: x.fate || "", won: !!x.won, out: x.out ?? null, delta: x.delta || {}, awards: x.awards || [] });
     }
     await applyEntries(gid, at, entries);
     await putGame(gid, gameRecord(gid, at, "import", d.winner, entries, d.awards || [], d.chart ? JSON.stringify(d.chart) : null));
@@ -1351,6 +1373,11 @@ $("recordsView").addEventListener("click", async e => {
     $("mtConfirm").innerHTML = `<span>Delete this game and take it off every player's record? This can't be undone.</span><button class="btn small danger" type="button" data-rec="delete-game-yes">Yes, delete</button><button class="link" type="button" data-rec="cancel">Cancel</button>`;
   }
   else if (a === "cancel") $("mtConfirm").innerHTML = "";
+  else if (a === "aw-minus"){
+    const p = profilesCache[recState.id], t = b.dataset.t; if (!p) return;
+    const awards = { ...(p.awards || {}) }; awards[t] = (awards[t] || 0) - 1; if (awards[t] <= 0) delete awards[t];
+    try { await putProfile(recState.id, { ...p, awards }); toast("Removed one " + t); renderRecords(); } catch(_){ toast("That didn't save. Try again."); }
+  }
   else if (a === "delete-yes"){
     try { await dropProfile(recState.id); toast("Profile deleted"); recState.view = "list"; recState.id = null; renderRecords(); }
     catch(_){ toast("That profile couldn't be deleted. Try again."); }
@@ -1383,6 +1410,14 @@ $("recordsView").addEventListener("submit", async e => {
     return;
   }
   const id = recState.id, p = profilesCache[id]; if (!p) return;
+  if (f.dataset.maint === "add-award"){
+    let t = $("mtAward").value;
+    if (t === "__other") t = $("mtAwardOther").value.trim().replace(/\s+/g, " ");
+    if (!t){ toast("Enter the award's name"); return; }
+    const awards = { ...(p.awards || {}) }; awards[t] = (awards[t] || 0) + 1;
+    try { await putProfile(id, { ...p, awards }); toast(t + " added"); renderRecords(); } catch(_){ toast("That didn't save. Try again."); }
+    return;
+  }
   if (f.dataset.maint === "rename"){
     const name = $("mtName").value.trim().replace(/\s+/g, " ");
     if (!name){ toast("Enter a name"); return; }
@@ -1518,6 +1553,7 @@ function startSubs(){
   db.doc("game/break").onSnapshot(s => { liveBreak = s.exists ? s.data() : null; renderBreak(); }, ()=>{});
   db.doc("game/chart").onSnapshot(s => { liveChartShow = s.exists ? s.data() : null; renderChart(); renderFire(true); }, ()=>{});
   db.doc("game/svote").onSnapshot(s => { liveSvote = s.exists ? s.data() : null; renderShieldVote(true); }, ()=>{});
+  db.doc("game/rvote").onSnapshot(s => { liveRvote = s.exists ? s.data() : null; renderReviveVote(true); renderPowers(true); }, ()=>{});
   db.doc("game/profiles").onSnapshot(s => { liveProfileSummary = s.exists ? s.data() : null; renderMyRecord(); }, ()=>{});
   db.doc("settings/screen").onSnapshot(s => { screenSetting = s.exists ? s.data() : null; renderWall(); }, ()=>{});
   db.doc("settings/party").onSnapshot(s => { partySetting = s.exists ? s.data() : null; renderWall(); }, ()=>{});
@@ -1558,7 +1594,7 @@ function startSubs(){
     db.doc("host/betrayal").onSnapshot(s => { hostBetrayal = s.exists ? s.data() : null; renderWall(); }, ()=>{});
     db.doc("host/mips").onSnapshot(s => { hostMips = s.exists ? s.data() : null; renderWall(); }, ()=>{});
     db.collection("cpicks").onSnapshot(s => { cpicks = {}; s.docs.forEach(d => { if (d.exists) cpicks[d.id] = d.data(); }); }, ()=>{});
-    db.collection("ghost").onSnapshot(s => { hostGhosts = {}; s.docs.forEach(d => { if (d.exists) hostGhosts[d.id] = d.data(); }); }, ()=>{});
+    db.collection("ghost").onSnapshot(s => { hostGhosts = {}; s.docs.forEach(d => { if (d.exists) hostGhosts[d.id] = d.data(); }); renderReviveVote(true); }, ()=>{});
     db.doc("host/stats").onSnapshot(s => { hostStats = s.exists ? s.data() : null; }, ()=>{});
     db.doc("host/ghost").onSnapshot(s => { hostGhostMeta = s.exists ? s.data() : null; renderWall(); }, ()=>{});
     db.doc("host/finale").onSnapshot(s => { hostFinale = s.exists ? s.data() : null; }, ()=>{});
@@ -1570,7 +1606,7 @@ function startSubs(){
   if (me){
     db.doc("turret/"+me).onSnapshot(s => { myTurret = s.exists ? s.data() : null; renderTurret(true); }, ()=>{});
     db.doc("cpicks/"+me).onSnapshot(s => { myCpick = s.exists ? s.data() : null; renderChain(true); }, ()=>{});
-    db.doc("ghost/"+me).onSnapshot(s => { myGhost = s.exists ? s.data() : null; renderGhost(true); }, ()=>{});
+    db.doc("ghost/"+me).onSnapshot(s => { myGhost = s.exists ? s.data() : null; renderGhost(true); renderReviveVote(true); }, ()=>{});
     db.doc("fpicks/"+me).onSnapshot(s => { myFpick = s.exists ? s.data() : null; renderFire(true); }, ()=>{});
     db.doc("powers/"+me).onSnapshot(s => { myPower = s.exists ? s.data() : null; renderWall(); }, ()=>{});
     db.doc("tpicks/"+me).onSnapshot(s => { myPick = s.exists ? s.data() : null; renderTurret(true); }, ()=>{});
@@ -2229,6 +2265,7 @@ function renderWall(){
   renderVote(false);
   renderTurret(false);
   renderShieldVote(false);
+  renderReviveVote(false);
   renderPowers(false);
   renderFire(false);
   renderGhost(false);
@@ -4487,7 +4524,7 @@ function renderPowers(force){
   if (!(isHostView() && powersOpen && gameState().started)){ stage.hidden = true; powersKey = ""; return; }
   stage.hidden = false;
   const living = livingIds(), P = powersMap();
-  const key = JSON.stringify([living, P, ghostModeOn(), ghostMeta(), ghostIds(), smallParty(), betrayalState()]);
+  const key = JSON.stringify([living, P, ghostModeOn(), ghostMeta(), ghostIds(), smallParty(), betrayalState(), rvoteState(), rvoteLive() ? rvoteTally().inCount : null]);
   if (key === powersKey && !force) return;
   powersKey = key;
   const holders = living.filter(hasShield);
@@ -4501,12 +4538,14 @@ function renderPowers(force){
     <div class="choices">${living.map(id => `<button class="choice" type="button" data-dagger="${escapeHtml(id)}" aria-pressed="${hasDagger(id)}">${portraitThumb(id)}<span>${escapeHtml(nameOf(id))}${hasDagger(id) ? " · dagger" : ""}</span></button>`).join("")}</div>`}
     ${betrayalPanelHtml()}
     ${gameState().started ? `<h3 style="margin-top:12px" id="reviveSection">Revive</h3>
-    <p style="margin:0;max-width:60ch;margin-inline:auto">Bring one eliminated player back into the game. They have a 1 in 6 chance of returning as a Traitor. If no Traitors are left, they always return as a Traitor; if 2 Traitors are still in the game, they always return Faithful. Only you and they learn which. Once per game.</p>
+    <p style="margin:0;max-width:60ch;margin-inline:auto">Bring one eliminated player back into the game. The eliminated players vote on their phones for who returns (not for themselves); a tie is settled at random. The one who returns has a 1 in 6 chance of coming back as a Traitor. If no Traitors are left, they always return as a Traitor; if 2 Traitors are still in the game, they always return Faithful. Only you and they learn which. Once per game.</p>
     ${ghostMeta().reviveUsed
       ? `<p class="muted" style="margin:0">Used: ${escapeHtml(nameOf(ghostMeta().revived))} came back as ${ghostMeta().revivedAs === "traitor" ? "a Traitor" : "Faithful"}.</p>`
+      : rvoteLive()
+        ? `<p style="margin:0">The revive vote is open: ${rvoteTally().inCount} of ${(rvoteState().candidates || []).length} votes are in.</p><div class="acts"><button class="btn small solid" type="button" data-powers="rvote-close">Close the vote and revive</button></div>`
       : reviveIds().length
-        ? `<p class="muted" style="margin:0">Banished Traitors can't come back: they know who the other Traitors are.</p><div class="choices">${reviveIds().map(id => `<button class="choice" type="button" data-revive="${escapeHtml(id)}" aria-pressed="${pendingRevive === id}">${portraitThumb(id)}<span>${escapeHtml(nameOf(id))}</span></button>`).join("")}</div>
-           ${pendingRevive ? `<div class="acts"><span>Revive ${escapeHtml(nameOf(pendingRevive))}?</span><button class="btn small solid" type="button" data-powers="revive-yes">Yes, revive</button><button class="link" type="button" data-powers="revive-no">Cancel</button></div>` : ""}`
+        ? `<p class="muted" style="margin:0">Banished Traitors can't come back: they know who the other Traitors are. ${reviveIds().length === 1 ? "Only one player can come back, so there's nothing to vote on." : "These players can come back, and they're the ones who vote:"}</p><div class="choices">${reviveIds().map(id => `<span class="choice" aria-disabled="true">${portraitThumb(id)}<span>${escapeHtml(nameOf(id))}</span></span>`).join("")}</div>
+           <div class="acts">${reviveIds().length === 1 ? `<button class="btn small solid" type="button" data-powers="rvote-one">Revive ${escapeHtml(nameOf(reviveIds()[0]))}</button>` : `<button class="btn small solid" type="button" data-powers="rvote-start">Start the revive vote</button>`}</div>`
         : `<p class="muted" style="margin:0">${ghostIds().length ? "Only eliminated Traitors so far, and they can't be revived." : "Nobody has been eliminated yet."}</p>`}` : ""}
     <div class="acts"><button class="btn small" type="button" data-powers="close">Done</button></div>`;
 }
@@ -4517,6 +4556,9 @@ $("powersStage").addEventListener("click", async e => {
   if (rv){ pendingRevive = rv.dataset.revive; renderPowers(true); return; }
   if (e.target.closest("[data-powers='revive-no']")){ pendingRevive = null; renderPowers(true); return; }
   if (e.target.closest("[data-powers='revive-yes']") && pendingRevive){ const id = pendingRevive; pendingRevive = null; await revivePlayer(id); renderPowers(true); return; }
+  if (e.target.closest("[data-powers='rvote-start']")){ await startReviveVote(); renderPowers(true); return; }
+  if (e.target.closest("[data-powers='rvote-close']")){ await closeReviveVote(); renderPowers(true); return; }
+  if (e.target.closest("[data-powers='rvote-one']")){ const ids = reviveIds(); if (ids.length === 1){ await putRvote({ game: svGame(), round: Date.now(), open: false, candidates: ids, winner: ids[0], counts: {}, closedAt: Date.now(), solo: true }); await revivePlayer(ids[0]); } renderPowers(true); return; }
   const dg = e.target.closest("[data-dagger]");
   if (dg){
     const id = dg.dataset.dagger, P = powersMap(), cur = P[id] || {};
@@ -5355,6 +5397,101 @@ async function revivePlayer(id){
   } catch(_){ toast("The revive didn't save. Try again."); }
 }
 
+/* ----- the revive vote: the eliminated players who can come back choose which of them returns ----- */
+const rvoteState = () => isTrial() ? (trialGame.rvote || null) : liveRvote;
+const rvoteLive = () => { const r = rvoteState(); return !!(r && r.open && r.game === svGame() && gameState().started && !ghostMeta().reviveUsed); };
+async function putRvote(r){
+  if (isTrial()){ trialGame.rvote = r; saveTrial(); renderWall(); return; }
+  liveRvote = r; await db.doc("game/rvote").set(r);
+}
+const rvPick = (id, r) => { const d = id === myId() && !isHostView() ? myGhostDoc() : (ghostPicksMap()[id] || {}); const v = d.rvote; return v && v.game === r.game && v.round === r.round ? v.target : null; };
+function rvoteTally(){
+  const r = rvoteState(); if (!r) return { counts: {}, inCount: 0 };
+  const cands = r.candidates || [], counts = {}; let inCount = 0;
+  cands.forEach(id => { const t = rvPick(id, r); if (!t) return; inCount++; if (t !== id && cands.includes(t)) counts[t] = (counts[t] || 0) + 1; });
+  return { counts, inCount };
+}
+async function startReviveVote(){
+  if (ghostMeta().reviveUsed || rvoteLive()) return;
+  const ids = reviveIds(); if (ids.length < 2) return;
+  await putRvote({ game: svGame(), round: Date.now(), open: true, candidates: ids, startedAt: Date.now() });
+  toast("The revive vote is open");
+}
+async function closeReviveVote(){
+  const r = rvoteState(); if (!r || !r.open) return;
+  const { counts } = rvoteTally(), cands = (r.candidates || []).filter(id => reviveIds().includes(id));
+  if (!cands.length){ await putRvote({ ...r, open: false, closedAt: Date.now(), winner: null }); return; }
+  const max = Math.max(0, ...cands.map(id => counts[id] || 0));
+  const top = cands.filter(id => (counts[id] || 0) === max);
+  const winner = top[Math.floor(Math.random() * top.length)];
+  await putRvote({ ...r, open: false, closedAt: Date.now(), winner, counts, tie: top.length > 1, votes: max });
+  await revivePlayer(winner);
+}
+async function submitReviveVote(target){
+  const r = rvoteState(); if (!rvoteLive() || target === myId() || !(r.candidates || []).includes(myId())) return;
+  await saveMyGhost({ rvote: { game: r.game, round: r.round, target, at: Date.now() } });
+  renderReviveVote(true);
+}
+function renderReviveVote(force){
+  const stage = $("rvoteStage"); if (!stage) return;
+  const r = rvoteState(), me = myId();
+  let html = "", key = "";
+  const shownResult = r && !r.open && r.winner && r.game === svGame() && gameState().started && Date.now() - (r.closedAt || 0) < 90000;
+  if (rvoteLive()){
+    const cands = r.candidates || [], t = rvoteTally();
+    if (isHostView() && !isPlayerView()){
+      key = ["h", r.round, t.inCount, JSON.stringify(t.counts)].join("|");
+      html = `<span class="kicker">The revive vote</span><h3>The eliminated are choosing who returns</h3>
+        <p style="margin:0">${t.inCount} of ${cands.length} votes are in.${Object.keys(t.counts).length ? " So far: " + cands.filter(id => t.counts[id]).sort((a, b) => t.counts[b] - t.counts[a]).map(id => `${escapeHtml(nameOf(id))} ${t.counts[id]}`).join(" · ") + "." : ""}</p>
+        <div class="acts"><button class="btn solid" type="button" data-rv="close">Close the vote and revive</button></div>
+        <p class="muted" style="margin:0">Only you can see the votes. A tie is settled at random.</p>`;
+    } else if (isPlayerView() && !isScreenView() && cands.includes(me)){
+      const pick = rvPick(me, r), opts = cands.filter(id => id !== me);
+      key = ["p", r.round, pick, opts.join(",")].join("|");
+      html = `<span class="kicker">The revive vote</span><h3>Who should come back?</h3>
+        <p style="margin:0;max-width:56ch;margin-inline:auto">One of you will return to the game. Vote for the player you want to bring back. You can't vote for yourself.</p>
+        <div class="choices">${opts.map(id => choiceBtn(id, pick ? [pick] : [], "data-rvote")).join("")}</div>
+        <p class="muted" style="margin:0">${pick ? `Your vote for <b>${escapeHtml(nameOf(pick))}</b> is in. You can change it until the host closes the vote.` : "The host closes the vote once everyone has voted."}</p>`;
+    } else {
+      key = ["w", r.round, cands.length].join("|");
+      html = `<span class="kicker">The revive vote</span><h3>The eliminated are choosing who returns</h3>
+        <p style="margin:0;max-width:56ch;margin-inline:auto">${cands.length} eliminated players are voting for which of them comes back into the game.</p>`;
+    }
+  } else if (shownResult){
+    key = ["r", r.round, r.winner].join("|");
+    html = `<span class="kicker">The revive vote</span><h3>${escapeHtml(nameOf(r.winner))} returns to the castle</h3>
+      <p style="margin:0">${r.solo ? "They were the only one who could come back." : "Chosen by the eliminated players" + (r.tie ? ", after a tie settled at random." : ".")}</p>`;
+  }
+  if (!html){ if (!stage.hidden){ stage.hidden = true; rvKey = ""; } return; }
+  stage.hidden = false;
+  if (key === rvKey && !force) return;
+  rvKey = key; stage.innerHTML = html;
+}
+$("rvoteStage").addEventListener("click", async e => {
+  const b = e.target.closest("[data-rvote]"); if (b){ submitReviveVote(b.dataset.rvote); return; }
+  if (e.target.closest("[data-rv='close']")){ await closeReviveVote(); renderWall(); }
+});
+// Simulated players and bots who can come back vote a few seconds after the revive vote opens.
+const rvBotAt = {};
+async function rvBotAutomation(){
+  if (role !== "host" && !isTrial()) return;
+  const r = rvoteState(); if (!rvoteLive()) { renderReviveVote(false); return; }
+  const cands = r.candidates || [], now = Date.now();
+  const bots = isTrial() ? cands.filter(id => id !== TRIAL_ME) : liveBots().filter(id => cands.includes(id));
+  for (const id of bots){
+    if (rvPick(id, r)) continue;
+    const k = r.round + ":" + id;
+    if (!rvBotAt[k]) rvBotAt[k] = now + 1500 + Math.random() * 6000;
+    if (now < rvBotAt[k]) continue;
+    const opts = cands.filter(x => x !== id), target = opts[Math.floor(Math.random() * opts.length)];
+    const doc = { ...(ghostPicksMap()[id] || {}), rvote: { game: r.game, round: r.round, target, at: now } };
+    if (isTrial()){ trialGame.ghostPicks = { ...(trialGame.ghostPicks || {}), [id]: doc }; saveTrial(); }
+    else { hostGhosts[id] = doc; await db.doc("ghost/" + id).set(doc).catch(()=>{}); }
+  }
+  renderReviveVote(false);
+}
+setInterval(rvBotAutomation, 1000);
+
 /* ----- final results, published with the winner ----- */
 function ghostResults(allRolesMap){
   if (!ghostModeOn()) return null;
@@ -5548,6 +5685,11 @@ function computeAwards(plan){
   const winners = plan.winner === "traitors" ? plan.traitorsLeft : (plan.order || []).filter(id => plan.allRoles[id] !== "traitor");
   const perfect = winners.filter(id => inVote.includes(id) && get("received", id) === 0);
   if (perfect.length) out.push({ title: "Perfect Game", desc: "Never received a banishment vote, and won", ids: perfect, line: "0 votes received · won as " + (plan.winner === "traitors" ? "a Traitor" : "Faithful") });
+
+  // First Blood: the first player out, by murder or banishment, who never came back.
+  const evs = s.events || [];
+  const firstOut = evs.find((e, i) => e.type === "elim" && all.includes(e.id) && !evs.slice(i + 1).some(x => x.type === "revive" && x.id === e.id));
+  if (firstOut) out.push({ title: "First Blood", desc: "The first one out of the castle", ids: [firstOut.id], line: firstOut.state === "murdered" ? (firstOut.role === "traitor" ? "culled first" : "the first to be murdered") : "the first to be banished" });
   return out;
 }
 
