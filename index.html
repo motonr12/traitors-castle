@@ -307,6 +307,13 @@ body.shake #svShieldOverlay .betrayal-card{animation:betrayal-shake .8s cubic-be
 .ag-row.aw{grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto}
 @media (max-width:560px){.ag-row,.ag-row.aw{grid-template-columns:1fr 1fr}.ag-row .field:first-child{grid-column:1/-1}}
 .saved-rec{align-self:center;font-size:.9rem}
+/* The two-step night: identical on every phone */
+.night-stage .steps{display:flex;gap:6px;justify-content:center}.night-stage .steps i{width:28px;height:4px;background:#2f3631}.night-stage .steps i.on{background:var(--brass)}
+.night-stage .q{font-size:.95rem;color:var(--ash);margin:0;max-width:52ch;margin-inline:auto}
+.night-stage .choices.list1{grid-template-columns:1fr}
+.night-stage .grp{font-family:var(--font-display);letter-spacing:.14em;font-size:.78rem;color:var(--brass);margin:6px 0 -4px;text-align:left}
+.night-stage .choice.ghost{opacity:.45}
+.night-stage .choice[data-nope]{cursor:default}
 #myRecordOverlay{position:fixed;inset:0;z-index:58;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(5,7,6,.9)}
 #myRecordOverlay[hidden]{display:none}
 .myrec-card{max-width:420px;width:100%;border:1px solid var(--brass);background:var(--stone-2);padding:22px 20px;display:flex;flex-direction:column;gap:12px;text-align:center;align-items:center}
@@ -660,6 +667,7 @@ details.ghost-block > summary:focus-visible{outline:2px solid var(--parchment);o
     <section id="ghostStage" class="stage ghost-stage" hidden></section>
     <section id="chartStage" class="stage chart-stage" hidden></section>
     <section id="turretStage" class="stage turret-stage" hidden aria-live="polite"></section>
+    <section id="nightStage" class="stage night-stage" hidden aria-live="polite"></section>
     <section id="svoteStage" class="stage svote-stage" hidden aria-live="polite"></section>
     <section id="rvoteStage" class="stage svote-stage" hidden aria-live="polite"></section>
     <section id="voteStage" class="stage" hidden aria-live="polite"></section>
@@ -739,7 +747,13 @@ let statusAt = {}, statusRoles = {}, myAllies = [], myRecruitedRound = null, myR
 let liveVote = null, liveVotes = {}, myLiveVote = null;     // voting
 let gbConfirm = null, revealed = false, hideRoles = false;  // local UI state
 let liveRvote = null, rvKey = "";   // the revive vote (see "the revive vote" below)
-let msgOpen = false;   // the Turret's "secret message" gate, kept apart from the role card
+let nightSel = [], nightSelKey = "", nightKey = "", nightSaving = false;   // the two-step night panel
+let msgOpen = false;
+let hostSpecials = null;
+let blindSetting = null;   // settings/blind: the host plays blind (sees only what a player would)
+// Blind host: the host is also a player, so their host screen hides everything a player wouldn't know.
+const blindHost = () => !!(gameState().started && gameState().blindHost);
+const blindToast = (msg, blindMsg) => { if (!blindHost()) toast(msg); else if (blindMsg) toast(blindMsg); };   // host/specials: this game's shuffled special-round order (host only)   // the Turret's "secret message" gate, kept apart from the role card
 /* ---------- player profiles: a career record for every name, across games ----------
    A profile is its own record (profiles/{id}); the name is only a label, so two people can both be "Maya".
    Players pick their profile when they join. Only the host's device (or the records host) ever writes profiles:
@@ -830,7 +844,7 @@ function gameFates(plan){
   ev.forEach(e => {
     if (e.type === "elim"){ get(e.id).elims.push({ state: e.state, role: e.role, at: alive, seq: ++seq }); alive--; }
     else if (e.type === "revive"){ get(e.id).revived++; alive++; }
-    else if (e.type === "night" && e.kind === "recruit" && e.id) get(e.id).recruited = true;
+    else if (e.type === "night" && e.kind === "recruit" && e.id){ get(e.id).recruited = true; if (e.saved) get(e.saved).shieldSaves++; }
     else if (e.type === "night" && e.kind === "shielded" && e.id) get(e.id).shieldSaves++;
     else if (e.type === "firepit" && !fp) fp = { players: e.players || [], n: (e.players || []).length };
   });
@@ -894,7 +908,7 @@ async function openMyRecord(pid){
 /* --- saved games: the host saves a finished game to the records; the records host can add past games --- */
 let gamesCache = {}, gamesSub = null, savingGame = false;
 const TRIAL_GAMES_KEY = "traitors.trialGames";
-const AWARD_TITLES = ["Bloodhound","Blind as a Bat","Most Wanted","Under the Radar","On the Menu","Untouchable","Grim Reaper","People's Champion","Guardian Angel","Close Call","Perfect Game","First Blood"];
+const AWARD_TITLES = ["Bloodhound","Blind as a Bat","Most Wanted","Under the Radar","On the Menu","Untouchable","Grim Reaper","People's Champion","Guardian Angel","Close Call","Perfect Game","First Blood","Prime Suspect","Sixth Sense"];
 function trialGames(){ try { return JSON.parse(store.get(TRIAL_GAMES_KEY) || "{}") || {}; } catch(_){ return {}; } }
 function saveTrialGames(m){ try { localStorage.setItem(TRIAL_GAMES_KEY, JSON.stringify(m)); } catch(_){ toast("Trial games are too big to keep on this device"); } }
 async function loadGames(){
@@ -1552,11 +1566,12 @@ function startSubs(){
   db.doc("game/notice").onSnapshot(s => { liveNotice = s.exists ? s.data() : null; renderNotice(); renderWall(); }, ()=>{});
   db.doc("game/break").onSnapshot(s => { liveBreak = s.exists ? s.data() : null; renderBreak(); }, ()=>{});
   db.doc("game/chart").onSnapshot(s => { liveChartShow = s.exists ? s.data() : null; renderChart(); renderFire(true); }, ()=>{});
-  db.doc("game/svote").onSnapshot(s => { liveSvote = s.exists ? s.data() : null; renderShieldVote(true); }, ()=>{});
+  db.doc("game/svote").onSnapshot(s => { liveSvote = s.exists ? s.data() : null; renderShieldVote(true); renderNight(true); }, ()=>{});
   db.doc("game/rvote").onSnapshot(s => { liveRvote = s.exists ? s.data() : null; renderReviveVote(true); renderPowers(true); }, ()=>{});
   db.doc("game/profiles").onSnapshot(s => { liveProfileSummary = s.exists ? s.data() : null; renderMyRecord(); }, ()=>{});
   db.doc("settings/screen").onSnapshot(s => { screenSetting = s.exists ? s.data() : null; renderWall(); }, ()=>{});
   db.doc("settings/party").onSnapshot(s => { partySetting = s.exists ? s.data() : null; renderWall(); }, ()=>{});
+  db.doc("settings/blind").onSnapshot(s => { blindSetting = s.exists ? s.data() : null; renderWall(); }, ()=>{});
   db.doc("settings/ghost").onSnapshot(s => { ghostSetting = s.exists ? s.data() : null; renderWall(); }, ()=>{});
   db.doc("game/ghosts").onSnapshot(s => { liveGhostBoard = s.exists ? s.data() : null; renderWall(); }, ()=>{});
   db.doc("settings/host").onSnapshot(s => { liveHostCard = s.exists ? s.data() : null; renderWall(); paintHostThumb(); }, ()=>{});
@@ -1593,6 +1608,7 @@ function startSubs(){
     db.doc("host/double").onSnapshot(s => { hostDouble = s.exists ? s.data() : null; renderWall(); }, ()=>{});
     db.doc("host/betrayal").onSnapshot(s => { hostBetrayal = s.exists ? s.data() : null; renderWall(); }, ()=>{});
     db.doc("host/mips").onSnapshot(s => { hostMips = s.exists ? s.data() : null; renderWall(); }, ()=>{});
+    db.doc("host/specials").onSnapshot(s => { hostSpecials = s.exists ? s.data() : null; renderWall(); }, ()=>{});
     db.collection("cpicks").onSnapshot(s => { cpicks = {}; s.docs.forEach(d => { if (d.exists) cpicks[d.id] = d.data(); }); }, ()=>{});
     db.collection("ghost").onSnapshot(s => { hostGhosts = {}; s.docs.forEach(d => { if (d.exists) hostGhosts[d.id] = d.data(); }); renderReviveVote(true); }, ()=>{});
     db.doc("host/stats").onSnapshot(s => { hostStats = s.exists ? s.data() : null; }, ()=>{});
@@ -1604,13 +1620,13 @@ function startSubs(){
     db.collection("svotes").onSnapshot(s => { svotes = {}; s.docs.forEach(d => { if (d.exists) svotes[d.id] = d.data(); }); renderShieldVote(true); }, ()=>{});
   }
   if (me){
-    db.doc("turret/"+me).onSnapshot(s => { myTurret = s.exists ? s.data() : null; renderTurret(true); }, ()=>{});
+    db.doc("turret/"+me).onSnapshot(s => { myTurret = s.exists ? s.data() : null; renderTurret(true); renderNight(true); }, ()=>{});
     db.doc("cpicks/"+me).onSnapshot(s => { myCpick = s.exists ? s.data() : null; renderChain(true); }, ()=>{});
     db.doc("ghost/"+me).onSnapshot(s => { myGhost = s.exists ? s.data() : null; renderGhost(true); renderReviveVote(true); }, ()=>{});
     db.doc("fpicks/"+me).onSnapshot(s => { myFpick = s.exists ? s.data() : null; renderFire(true); }, ()=>{});
     db.doc("powers/"+me).onSnapshot(s => { myPower = s.exists ? s.data() : null; renderWall(); }, ()=>{});
-    db.doc("tpicks/"+me).onSnapshot(s => { myPick = s.exists ? s.data() : null; renderTurret(true); }, ()=>{});
-    db.doc("svotes/"+me).onSnapshot(s => { mySvote = s.exists ? s.data() : null; renderShieldVote(true); }, ()=>{});
+    db.doc("tpicks/"+me).onSnapshot(s => { myPick = s.exists ? s.data() : null; renderTurret(true); renderNight(true); }, ()=>{});
+    db.doc("svotes/"+me).onSnapshot(s => { mySvote = s.exists ? s.data() : null; renderShieldVote(true); renderNight(true); }, ()=>{});
   }
   if (isOwner){
     db.collection("votes").onSnapshot(s => {
@@ -1654,16 +1670,29 @@ const ownRole = () => isTrial() ? trialGame.roles[TRIAL_ME] || null : myRole;
 // Small party games of 7 or fewer start with 1 Traitor, who recruits a second on the first night.
 const TINY_MAX = 7;
 function traitorCount(n, small){ return n < 5 ? 0 : small && n <= TINY_MAX ? 1 : n <= 10 ? 2 : 3; }
-// A full game (not small party, 11 or more players) starts with a secret, random number of Traitors: 2, 3 or 4.
+// A full game (not small party, 11 or more players) starts with a secret, random number of Traitors: 2, 3 or 4, weighted by size (TRAITOR_ODDS).
 // With 2, the first night is a forced recruit. Nobody but the host is told how many there are.
 const randomTraitorGame = (n, small) => !small && n > 10;
+// The bigger the game, the likelier more Traitors (percent chance of 2 / 3 / 4).
+const TRAITOR_ODDS = [[13, [25, 40, 35]], [17, [15, 45, 40]], [20, [0, 50, 50]], [25, [0, 40, 60]], [Infinity, [0, 30, 70]]];
+function pickTraitorCount(n, roll){
+  const w = TRAITOR_ODDS.find(([max]) => n <= max)[1];
+  return roll < w[0] ? 2 : roll < w[0] + w[1] ? 3 : 4;
+}
 const randomTraitors = () => !!gameState().randomTraitors;
 const tinyParty = () => !!gameState().tiny;
+const startSize = () => gameState().players || allPlayers().length;
+// 5–6 players: a fixed script. 5: murder, banishment, revive, banishment. 6: murder, banishment, revive, murder,
+// banishment. If a shield saves someone, an extra Round Table follows. Fire Pit at 3. No recruiting, no Betrayal,
+// and the revived player has a 1 in 3 chance of returning as a Traitor (always one if none are left, never with 2 in).
+const microParty = () => tinyParty() && startSize() <= 6;
+const microScript = () => startSize() <= 5 ? "MBRB" : "MBRMB";
 // Small party: the Fire Pit opens at 4. After a Betrayal it waits for one banishment, then opens.
 // Every banishment before the Fire Pit shows the role; only Fire Pit votes keep it secret.
-const fireAt = () => smallParty() ? 4 : 5;
+const fireAt = () => microParty() ? 3 : smallParty() ? 4 : 5;
 function fireOpen(){
   const n = livingIds().length;
+  if (microParty()) return n <= 3 && (!!ghostMeta().reviveUsed || !reviveIds().length);   // the revive always comes before the Fire Pit
   if (smallParty()){
     const b = betrayalState();
     if (b && b.used){
@@ -1684,14 +1713,19 @@ async function startGame(){
   const ids = allPlayers().map(p => p.id), n = ids.length;
   const smallOn = n <= SMALL_PARTY_MAX && (isTrial() ? !!trialGame.partySetting : !!(partySetting && partySetting.on));
   const randomT = randomTraitorGame(n, smallOn);
-  const tiny = smallOn && n <= TINY_MAX, t = randomT ? 2 + (crypto.getRandomValues(new Uint32Array(1))[0] % 3) : traitorCount(n, smallOn);
+  // Small party: a secret, random 1 or 2 Traitors. A lone Traitor recruits on the first night (7 players only; at 5–6 they never recruit).
+  const smallRandom = smallOn && n >= 5;
+  const rnd = () => crypto.getRandomValues(new Uint32Array(1))[0];
+  const tiny = smallOn && n <= TINY_MAX, t = randomT ? pickTraitorCount(n, rnd() % 100) : smallRandom ? 1 + (rnd() % 2) : traitorCount(n, smallOn);
   if (!t){ toast("You need at least 5 players to start"); renderWall(); return; }
   const order = shuffle(ids.slice());
   const assign = {}; order.forEach((id, i) => assign[id] = i < t ? "traitor" : "faithful");
   if (isTrial()){
     const gs = !!trialGame.ghostSetting, ss = trialGame.screenSetting !== false, ps = !!trialGame.partySetting;
-    trialGame = { started:true, startedAt: Date.now(), traitors: randomT ? null : t, startTraitors: t, randomTraitors: randomT, players:n, roles:assign, ghostSetting: gs, ghostMode: gs, screenSetting: ss, noScreen: !ss, partySetting: ps, smallParty: smallOn, tiny }; trialStatus = {}; trialVotes = {}; trialPicks = {};
+    const bh = !!trialGame.blindSetting;
+    trialGame = { started:true, startedAt: Date.now(), blindHost: bh, blindSetting: bh, traitors: randomT || smallRandom ? null : t, startTraitors: t, randomTraitors: randomT, smallRandom, players:n, roles:assign, ghostSetting: gs, ghostMode: gs, screenSetting: ss, noScreen: !ss, partySetting: ps, smallParty: smallOn, tiny }; trialStatus = {}; trialVotes = {}; trialPicks = {};
     trialGame.stats = { startRoles: assign, events: [] };
+    if (randomT) trialGame.specialOrder = drawSpecialOrder(n);
     saveTrial(); revealed = false; renderWall(); toast("The game has begun"); return;
   }
   try {
@@ -1704,8 +1738,9 @@ async function startGame(){
     await db.doc("game/vote").delete().catch(()=>{});
     await clearNightData();
     await recordStartRoles(assign).catch(()=>{});
+    if (randomT) await db.doc("host/specials").set({ order: drawSpecialOrder(n), at: Date.now() });
     // With a random number of Traitors, the count isn't published: only the host knows it.
-    await db.doc("game/state").set({ started:true, startedAt:Date.now(), traitors: randomT ? null : t, randomTraitors: randomT, players:n, ghostMode: !!(ghostSetting && ghostSetting.on), noScreen: !!(screenSetting && screenSetting.on === false), smallParty: smallOn, tiny });
+    await db.doc("game/state").set({ started:true, startedAt:Date.now(), blindHost: !!(blindSetting && blindSetting.on && hostPlaying()), traitors: randomT || smallRandom ? null : t, randomTraitors: randomT, smallRandom, players:n, ghostMode: !!(ghostSetting && ghostSetting.on), noScreen: !!(screenSetting && screenSetting.on === false), smallParty: smallOn, tiny });
     toast("The game has begun");
   } catch(_){ toast("The game couldn't start. Check your connection and try again."); renderWall(); }
 }
@@ -1715,6 +1750,7 @@ async function clearNightData(){
   await db.doc("host/plan").delete().catch(()=>{});
   await db.doc("host/turret").delete().catch(()=>{});
   await db.doc("host/mips").delete().catch(()=>{});
+  await db.doc("host/specials").delete().catch(()=>{});
   await db.doc("host/double").delete().catch(()=>{});
   await db.doc("host/betrayal").delete().catch(()=>{});
   await db.doc("game/notice").delete().catch(()=>{});
@@ -1739,7 +1775,7 @@ async function clearNightData(){
 }
 async function endGame(){
   gbConfirm = null;
-  if (isTrial()){ trialGame = { started:false, roles:{}, ghostSetting: !!trialGame.ghostSetting, screenSetting: trialGame.screenSetting !== false, partySetting: !!trialGame.partySetting }; trialStatus = {}; trialVotes = {}; saveTrial(); renderWall(); toast("Back to the lobby"); return; }
+  if (isTrial()){ trialGame = { started:false, roles:{}, blindSetting: !!trialGame.blindSetting, ghostSetting: !!trialGame.ghostSetting, screenSetting: trialGame.screenSetting !== false, partySetting: !!trialGame.partySetting }; trialStatus = {}; trialVotes = {}; saveTrial(); renderWall(); toast("Back to the lobby"); return; }
   try {
     await db.doc("game/state").set({ started:false });
     await db.doc("game/vote").delete().catch(()=>{});
@@ -1786,18 +1822,18 @@ function renderGameBar(){
   bar.hidden = false;
 
   if (host && !g.started){
-    const msg = t ? (randomTraitorGame(n, smallParty())
+    const msg = t ? (randomTraitorGame(n, smallParty()) || (smallParty() && n >= 5)
         ? `${n} players at the wall.`
         : `${n} players at the wall. Starting now makes <b>${t} Traitor${t === 1 ? "" : "s"}</b>${t === 1 ? ", who will recruit a second on the first night. The Fire Pit opens at 4 players" : ""}.`)
                   : `${n} of the 5 players needed are at the wall.`;
     bar.innerHTML = `<div class="lead"><span class="kicker">Before the game</span><span class="big">The doors are open</span><span class="muted">${msg} Late arrivals can't join once the game starts.</span></div>
       <div class="acts">${gbConfirm === "start"
         ? `<span>Deal the roles now?</span><button class="btn solid" data-act="start-yes">Yes, start</button><button class="link" data-act="cancel">Cancel</button>`
-        : `${isTrial() ? "" : `<button class="btn small" data-act="bot-add">Add a bot</button>${liveBots().length ? `<button class="btn small" data-act="bot-clear">Remove bots (${liveBots().length})</button>` : ""}<button class="btn small" data-act="host-join" aria-pressed="${hostPlaying()}">${hostPlaying() ? "You're playing: leave" : "Play as well"}</button>`}<button class="btn small" data-act="announce">Announcement</button><button class="btn small" data-act="screen-toggle" aria-pressed="${screenOn()}">Community screen: ${screenOn() ? "On" : "Off"}</button>${allPlayers().length <= SMALL_PARTY_MAX ? `<button class="btn small" data-act="party-toggle" aria-pressed="${smallParty()}" title="No double banishment, murder in plain sight, Dagger or Safety Chain. The Fire Pit opens at 4. With 7 or fewer players: 1 Traitor who recruits on night 1.">Small party: ${smallParty() ? "On" : "Off"}</button>` : ""}<button class="btn solid" data-act="start" ${t ? "" : "disabled"}>Start game</button>`}</div>`;
+        : `${isTrial() ? "" : `<button class="btn small" data-act="bot-add">Add a bot</button>${liveBots().length ? `<button class="btn small" data-act="bot-clear">Remove bots (${liveBots().length})</button>` : ""}<button class="btn small" data-act="host-join" aria-pressed="${hostPlaying()}">${hostPlaying() ? "You're playing: leave" : "Play as well"}</button>`}${hostPlaying() || isTrial() ? `<button class="btn small" data-act="blind-toggle" aria-pressed="${blindChosen()}" title="You play as well and your host screen hides roles, the Turret's choices, shields and anything else a player wouldn't know. It can't be switched off until the game ends.">Blind host: ${blindChosen() ? "On" : "Off"}</button>` : ""}<button class="btn small" data-act="announce">Announcement</button><button class="btn small" data-act="screen-toggle" aria-pressed="${screenOn()}">Community screen: ${screenOn() ? "On" : "Off"}</button>${allPlayers().length <= SMALL_PARTY_MAX ? `<button class="btn small" data-act="party-toggle" aria-pressed="${smallParty()}" title="No double banishment, murder in plain sight, Dagger or Safety Chain. The Fire Pit opens at 4. A secret, random 1 or 2 Traitors; at 7, a lone Traitor recruits on night 1. At 5–6: a set order, the Fire Pit at 3, no recruiting or Betrayal.">Small party: ${smallParty() ? "On" : "Off"}</button>` : ""}<button class="btn solid" data-act="start" ${t ? "" : "disabled"}>Start game</button>`}</div>`;
   } else if (host){
     const tr = Object.values(roleMap()).filter(r => r === "traitor").length;
-    bar.innerHTML = `<div class="lead"><span class="kicker">Game in progress</span><span class="big">${tr} Traitors walk among ${g.players || n}</span><span class="muted">Roles show under each portrait. Hide them before you put this screen where players can see it.</span>${recommendHtml()}</div>
-      <div class="acts">${voteBusy() || turretOrMurderBusy() || fireLive(fireState()) ? "" : `<button class="btn solid" data-act="vote" ${livingIds().length >= 3 ? "" : "disabled"}>Start vote</button>${doubleUsed() || smallParty() ? "" : `<button class="btn small danger" data-act="double" ${livingIds().length >= 4 ? "" : "disabled"}>Double banishment</button>`}<button class="btn danger" data-act="turret">Turret</button>${ghostModeOn() && !ghostMeta().voteUsed ? `<button class="btn small ghost-btn" data-act="ghost-vote" ${ghostIds().length && livingIds().length >= 3 ? "" : "disabled"}>Ghost vote</button>` : ""}<button class="btn small danger" data-act="special" aria-pressed="${specialOpen}">Special murders</button>${ghostMeta().reviveUsed ? "" : `<button class="btn small" data-act="revive-open" ${reviveIds().length ? "" : "disabled"}>Revive</button>`}${fireOpen() ? `<button class="btn fire-btn" data-act="firepit">${livingIds().length <= 2 ? "Final reveal" : "Fire Pit"}</button>` : ""}`}${hostPlaying() ? `<button class="btn small solid" data-act="as-player">My player screen</button>` : ""}<button class="btn small" data-act="announce">Announcement</button><button class="btn small" data-act="powers" aria-pressed="${powersOpen}">Powers</button><button class="btn small" data-act="toggle-roles" aria-pressed="${hideRoles}">${hideRoles ? "Show roles" : "Hide roles"}</button>${gbConfirm === "end"
+    bar.innerHTML = `<div class="lead"><span class="kicker">Game in progress</span><span class="big">${blindHost() ? `Traitors walk among ${g.players || n}` : `${tr} Traitors walk among ${g.players || n}`}</span><span class="muted">${blindHost() ? "You're playing blind: this screen only shows what a player would know." : "Roles show under each portrait. Hide them before you put this screen where players can see it."}</span>${recommendHtml()}</div>
+      <div class="acts">${voteBusy() || turretOrMurderBusy() || fireLive(fireState()) ? "" : `<button class="btn solid" data-act="vote" ${livingIds().length >= 3 ? "" : "disabled"}>Start vote</button>${doubleUsed() || smallParty() ? "" : `<button class="btn small danger" data-act="double" ${livingIds().length >= 4 ? "" : "disabled"}>Double banishment</button>`}<button class="btn danger" data-act="turret">Turret</button>${ghostModeOn() && !ghostMeta().voteUsed ? `<button class="btn small ghost-btn" data-act="ghost-vote" ${ghostIds().length && livingIds().length >= 3 ? "" : "disabled"}>Ghost vote</button>` : ""}<button class="btn small danger" data-act="special" aria-pressed="${specialOpen}">Special murders</button>${ghostMeta().reviveUsed ? "" : `<button class="btn small" data-act="revive-open" ${reviveIds().length ? "" : "disabled"}>Revive</button>`}${fireOpen() ? `<button class="btn fire-btn" data-act="firepit">${livingIds().length <= 2 ? "Final reveal" : "Fire Pit"}</button>` : ""}`}${hostPlaying() ? `<button class="btn small solid" data-act="as-player">My player screen</button>` : ""}<button class="btn small" data-act="announce">Announcement</button><button class="btn small" data-act="powers" aria-pressed="${powersOpen}">Powers</button>${blindHost() ? "" : `<button class="btn small" data-act="toggle-roles" aria-pressed="${hideRoles}">${hideRoles ? "Show roles" : "Hide roles"}</button>`}${gbConfirm === "end"
         ? (unsavedFinishedGame() ? `<span>This game isn't saved to the records yet. End it anyway?</span><button class="btn small solid" data-act="save-records" ${savingGame ? "disabled" : ""}>${savingGame ? "Saving…" : "Save to the records"}</button><button class="btn small danger" data-act="end-yes">End without saving</button><button class="link" data-act="cancel">Cancel</button>` : `<span>End the game and clear all roles?</span><button class="btn small danger" data-act="end-yes">Yes, end</button><button class="link" data-act="cancel">Cancel</button>`)
         : `<button class="btn small danger" data-act="end">End game</button>`}</div>`;
   } else if (!g.started){
@@ -1836,11 +1872,15 @@ $("gameBar").addEventListener("click", e => {
   else if (a === "hide"){ revealed = false; renderWall(); }
   else if (a === "vote") startVote();
   else if (a === "turret") startTurret();
+  else if (a === "rec-go") goRecommended().catch(() => toast("That didn't save. Try again."));
   else if (a === "double") startDouble();
   else if (a === "announce"){ $("announceComposer").hidden = false; $("announceText").value = (announceState() || {}).active ? announceState().text : ""; $("announceText").focus(); }
   else if (a === "screen-toggle") setScreenSetting(!screenOn()).catch(()=> toast("That didn't save. Try again."));
   else if (a === "revive-open"){ powersOpen = true; renderWall(); requestAnimationFrame(() => { const r = document.getElementById("reviveSection"); (r || $("powersStage")).scrollIntoView({ behavior: "smooth", block: "center" }); }); }
-  else if (a === "party-toggle"){ const on = !smallParty(); setPartySetting(on).then(() => toast(on ? (allPlayers().length <= TINY_MAX ? "Small party mode: 1 Traitor who recruits on night 1, Fire Pit at 4, no double banishment, murder in plain sight, Dagger or Safety Chain" : "Small party mode: Fire Pit at 4, no double banishment, murder in plain sight, Dagger or Safety Chain") : "Small party mode is off")).catch(()=> toast("That didn't save. Try again.")); }
+  else if (a === "blind-toggle"){ const on = !blindChosen();
+    (isTrial() ? (trialGame.blindSetting = on, saveTrial(), renderWall(), Promise.resolve()) : db.doc("settings/blind").set({ on }))
+      .then(() => toast(on ? "Blind host is on: once the game starts, your host screen only shows what a player would see" : "Blind host is off")).catch(() => toast("That didn't save. Try again.")); }
+  else if (a === "party-toggle"){ const on = !smallParty(); setPartySetting(on).then(() => toast(on ? (allPlayers().length <= TINY_MAX ? allPlayers().length <= 6 ? "Small party mode: a secret 1 or 2 Traitors. Murder, banishment, revive, " + (allPlayers().length <= 5 ? "" : "murder, ") + "banishment, then the Fire Pit at 3. No recruiting or Betrayal" : `Small party mode: a secret 1 or 2 Traitors${allPlayers().length === TINY_MAX ? " (a lone Traitor recruits on night 1)" : ""}, Fire Pit at 4, no double banishment, murder in plain sight, Dagger or Safety Chain` : "Small party mode: Fire Pit at 4, no double banishment, murder in plain sight, Dagger or Safety Chain") : "Small party mode is off")).catch(()=> toast("That didn't save. Try again.")); }
   else if (a === "ghost-vote") startGhostVote();
   else if (a === "plain"){ plainSetup = true; plainSel = null; renderWall(); }
   else if (a === "special"){ specialOpen = !specialOpen; chainSetup = false; plainSetup = false; renderWall(); }
@@ -1939,6 +1979,7 @@ function enterTrial(){
   show("wallView"); renderWall();
 }
 function setTrialView(v){
+  setTimeout(() => { try { renderNotice(); } catch(_){} }, 0);
   trialView = v;
   $("viewHost").setAttribute("aria-pressed", v === "host" ? "true" : "false");
   $("viewPlayer").setAttribute("aria-pressed", v === "player" ? "true" : "false");
@@ -2265,6 +2306,7 @@ function renderWall(){
   renderVote(false);
   renderTurret(false);
   renderShieldVote(false);
+  renderNight(false);
   renderReviveVote(false);
   renderPowers(false);
   renderFire(false);
@@ -2319,7 +2361,7 @@ function renderWall(){
     const pub = revealedRole(p.id), r = roleMap()[p.id];
     let tagRole = null, tagText = "";
     if (pub){ tagRole = pub; tagText = pub === "traitor" ? "TRAITOR" : "FAITHFUL"; }
-    else if (host && gameState().started && r && !hideRoles){ tagRole = r; tagText = r === "traitor" ? "TRAITOR" : "FAITHFUL"; }
+    else if (host && gameState().started && r && !hideRoles && !blindHost()){ tagRole = r; tagText = r === "traitor" ? "TRAITOR" : "FAITHFUL"; }
     else if (showYou && revealed && ownRole() === "traitor" && allyIds().includes(p.id)){ tagRole = "traitor"; tagText = "FELLOW TRAITOR"; }
     if (tagRole){
       const tag = document.createElement("span");
@@ -2327,10 +2369,10 @@ function renderWall(){
       tag.textContent = tagText;
       card.appendChild(tag);
     }
-    if (host && gameState().started && hasShield(p.id)){
+    if (host && gameState().started && hasShield(p.id) && !blindHost()){
       const sh = document.createElement("span"); sh.className = "role-tag shield"; sh.textContent = "SHIELD"; card.appendChild(sh);
     }
-    if (host && gameState().started && hasDagger(p.id)){
+    if (host && gameState().started && hasDagger(p.id) && !blindHost()){
       const dt = document.createElement("span"); dt.className = "role-tag dagger"; dt.textContent = "DAGGER"; card.appendChild(dt);
     }
     if (host) card.appendChild(hostControls(p, s));
@@ -3049,7 +3091,7 @@ function renderVote(force){
     } else if (v.outcome.type === "deadlock" && v.outcome.fatePending){
       const f = fateState();
       deadlockActs = f && f.round === v.round ? `<div class="ghost-block" style="max-width:640px;margin-inline:auto;width:100%"><b>Only you can see this</b>
-        <span>Fate has chosen <b>${f.picks.map(id => escapeHtml(nameOf(id))).join(" and ")}</b>.</span>
+        <span>${blindHost() ? "Fate has made its choice." : `Fate has chosen <b>${f.picks.map(id => escapeHtml(nameOf(id))).join(" and ")}</b>.`}</span>
         <div class="acts"><button class="btn solid" type="button" data-vote="reveal-fate">Reveal fate's choice</button></div></div>` : "";
     }
     hostActs = `${deadlockActs}<div class="acts">${tieBtns}${revealBtn}<button class="btn small" type="button" data-vote="dismiss">Close the vote</button></div>`;
@@ -3201,18 +3243,33 @@ function nextChooser(traitors){
   const order = shuffle(traitors.slice()).sort((a, b) => (last[a] || 0) - (last[b] || 0));
   return order[0];
 }
-function turretRoles(traitors, candidates){
-  const F = candidates.length;
-  if (traitors.length <= 1) return { chooser: traitors[0] || null, shortlisters: [], nomMin: 0, nomMax: 0 };
-  const chooser = nextChooser(traitors), shortlisters = traitors.filter(id => id !== chooser);
-  if (traitors.length === 2) return { chooser, shortlisters, nomMin: Math.min(2, F), nomMax: Math.min(3, F) };
-  const n = Math.min(F > 10 ? 2 : 1, F);
-  return { chooser, shortlisters, nomMin: n, nomMax: n };
+/* ----- the two-step night: every phone picks several names, then one, so nobody stands out ----- */
+// The night's shape depends only on how many players are left, never on how many Traitors there are:
+//  15+ left: everyone picks 3 in step 1, every step 2 list has 6 entries (2 shortlisters).
+//  10-14:    pick 2, lists of 4 (2 shortlisters).   9 or fewer: pick 3, lists of 3 (1 shortlister).
+//  Double murder: 2 groups (3+3 at 15+, otherwise 2+2) and everyone chooses two, one from each group.
+const TWO_STEP_MODES = ["murder", "recruit", "pending", "dmurder", "chain", "cull", "plain"];
+function nightShape(mode, m, grid){
+  let P = m >= 15 ? 3 : m >= 10 ? 2 : 3, L = m >= 15 ? 6 : m >= 10 ? 4 : 3, groups = 1, pick = 1, ns = m >= 10 ? 2 : 1;
+  if (mode === "dmurder"){ P = m >= 15 ? 3 : 2; L = 2 * P; groups = 2; pick = 2; ns = 2; }
+  if (mode === "recruit" && m <= 10){ P = 3; L = 3; }   // recruit and murder: room on the shortlist for both choices
+  if (grid && grid.length){ if (mode === "chain") L = grid.length; P = Math.max(1, Math.min(P, grid.length - 1)); }
+  return { P, L, groups, pick, ns };
+}
+function turretRoles(traitors, candidates, mode){
+  const F = candidates.length, sh = nightShape(mode === "recruit" ? "recruit" : "murder", livingIds().length), P = Math.max(1, Math.min(sh.P, F));
+  // A lone Traitor shortlists for themselves, then chooses from their own list.
+  if (traitors.length <= 1) return { chooser: traitors[0] || null, shortlisters: traitors.slice(0, 1), nomMin: P, nomMax: P };
+  const chooser = nextChooser(traitors), others = shuffle(traitors.filter(id => id !== chooser));
+  // 2 Traitors with 10+ left: both shortlist, the chooser too. Otherwise 1 or 2 of the others shortlist; the rest pick for cover.
+  const shortlisters = traitors.length === 2 && sh.ns === 2 ? [others[0], chooser] : others.slice(0, sh.ns);
+  return { chooser, shortlisters, nomMin: P, nomMax: P };
 }
 // Opens the shortlisting for a night (or goes straight to the choice when there's nobody to shortlist).
 function withShortlisting(t){
-  const r = turretRoles(t.traitors, t.candidates);
+  const r = turretRoles(t.traitors, t.candidates, t.mode);
   const solo = !r.shortlisters.length;
+  // Shortlists may repeat a name, so nobody is ever greyed out.
   return { ...t, ...r, phase: solo ? "vote" : "nominate", shortlist: solo ? t.candidates.slice() : [], attempt: 1, phaseAt: Date.now() };
 }
 const shortlistersOf = t => t.shortlisters || t.traitors;
@@ -3223,7 +3280,7 @@ function turretProgress(t){
   const att = t.attempt || 1;
   const dmc = t.mode === "dmurder" && t.dm !== "cross";
   const voters = t.mode === "dmurder" && t.dm === "cross" ? t.traitors : t.chooser ? [t.chooser] : t.traitors;
-  const voted = voters.filter(id => pickFor(t, P[id]) && (dmc ? (P[id].dvotes || []).length >= 2 : P[id].vote && (P[id].attempt || 1) === att)).length;
+  const voted = voters.filter(id => pickFor(t, P[id]) && (dmc ? (P[id].dvotes || []).length >= 2 : P[id].vote && (P[id].attempt || 1) === att && (!t.alsoMurder || !!P[id].mvote))).length;
   const decided = t.traitors.filter(id => P[id] && P[id].round === t.round && P[id].decide).length;
   return { nominated, nomTotal: sl.length, voted, voteTotal: voters.length, decided, total: t.traitors.length };
 }
@@ -3246,23 +3303,21 @@ async function decideMode(t, mode){
   await setTurret(withShortlisting({ ...t, mode }));
 }
 async function resolveOffer(t, accepted){
-  if (accepted) await setTurret({ ...t, phase:"chosen", accepted: true, phaseAt: Date.now() });
+  if (accepted){ await setTurret({ ...t, phase:"chosen", accepted: true, phaseAt: Date.now() }); blindToast(nameOf(t.victim) + " accepted the offer"); }
   else {
-    // Declined: the night becomes a murder instead. The decliner can still be chosen.
+    // Declined: nobody joins the Traitors, and nobody is murdered tonight either.
     if (!isTrial()) await db.doc("turret/"+t.victim).set({ round: t.round, phase:"declined" });
-    trialPicks = {};
-    // Same chooser and shortlisters; fresh picks (sub marks them as a new set for the same night).
-    const solo = !(t.shortlisters || []).length;
-    await setTurret({ ...t, mode:"murder", phase: solo ? "vote" : "nominate", phaseAt: Date.now(), declined: t.victim, victim: null, shortlist: solo ? t.candidates.slice() : [], tie: null, attempt: 1, randomPick: false, accepted: false, sub: (t.sub || 0) + 1 });
+    await setTurret({ ...t, mode:"murder", phase:"chosen", phaseAt: Date.now(), declined: t.victim, victim: null, failed: true, refused: true, accepted: false });
+    blindToast(nameOf(t.victim) + " turned down the offer");
   }
 }
 async function fanOut(t, force){
   if (isTrial() || !t) return;
   const progress = turretProgress(t);
-  const key = JSON.stringify([t.round, t.sub, t.mode, t.phase, t.attempt, t.shortlist, t.victim, t.victims, t.lists, t.tie, progress, nominationsOf(t)]);
+  const key = JSON.stringify([t.round, t.sub, t.mode, t.phase, t.attempt, t.shortlist, t.entries, t.victim, t.victims, t.lists, t.tie, progress, nominationsOf(t)]);
   if (!force && key === lastFanKey) return;
   lastFanKey = key;
-  const view = { round: t.round, dm: t.dm || null, lists: t.lists || null, victims: t.victims || null, noMurder: !!t.noMurder, traitors: t.traitors, sub: t.sub || 0, chooser: t.chooser || null, shortlisters: t.shortlisters || null, nomMin: t.nomMin || 1, nomMax: t.nomMax || 2, taken: nominationsOf(t), optional: !!t.optional, declined: t.declined || null, accepted: !!t.accepted, mode: t.mode || "murder", task: t.task || null, failed: !!t.failed, phase: t.phase, attempt: t.attempt || 1, candidates: t.candidates, shortlist: t.shortlist, victim: t.victim, tie: t.tie, firstTie: t.firstTie || null, randomPick: !!t.randomPick, progress };
+  const view = { round: t.round, dm: t.dm || null, lists: t.lists || null, victims: t.victims || null, noMurder: !!t.noMurder, traitors: t.traitors, sub: t.sub || 0, chooser: t.chooser || null, shortlisters: t.shortlisters || null, nomMin: t.nomMin || 1, nomMax: t.nomMax || 2, taken: nominationsOf(t), optional: !!t.optional, declined: t.declined || null, accepted: !!t.accepted, refused: !!t.refused, mode: t.mode || "murder", task: t.task || null, failed: !!t.failed, phase: t.phase, attempt: t.attempt || 1, candidates: t.candidates, shortlist: t.shortlist, entries: t.entries || null, victim: t.victim, alsoMurder: !!t.alsoMurder, murder: t.murder || null, tie: t.tie, firstTie: t.firstTie || null, randomPick: !!t.randomPick, progress };
   await Promise.all(t.traitors.map(id => db.doc("turret/"+id).set(view)));
 }
 
@@ -3276,7 +3331,7 @@ function recruitRule(){
   const n = living.length, tr = living.filter(id => R[id] === "traitor").length;
   if (tinyParty()){
     const firstNight = !(statsNow().events || []).some(e => e.type === "night");
-    return tr === 1 && firstNight ? "forced" : null;
+    return tr === 1 && firstNight && startSize() >= 7 ? "forced" : null;   // 5–6 players: a lone Traitor never recruits
   }
   if (tr === 1 && n > 6) return "forced";
   if (randomTraitors() && tr === 2 && !(statsNow().events || []).some(e => e.type === "night")) return "forced";   // started with 2: Night 1 recruit
@@ -3315,7 +3370,11 @@ function betrayalBlock(){
   const R = roleMap(), living = livingIds(), tr = living.filter(id => R[id] === "traitor").length;
   // A random-Traitor game with more than 2 Traitors left once the special rounds are over goes straight to the Betrayal.
   // In a random-Traitor game the Betrayal comes only once the special rounds are over, and only if 4 Traitors are left.
-  if (randomTraitors() && !smallParty()) return doubleUsed() && dmUsed() && tr >= 4 ? null : "This game's Betrayal comes only after the special rounds, if 4 Traitors are left.";
+  if (randomTraitors() && !smallParty()){
+    const pl = sizePlan();
+    return pl.betrayal9 && !nextSpecial(pl.order, statsNow().events || []) && tr >= 4 ? null : pl.betrayal9 ? "This game's Betrayal comes only after the special rounds, if 4 Traitors are left." : "Games of 13 or fewer have no Betrayal.";
+  }
+  if (microParty()) return "Games of 5–6 players have no Betrayal.";
   if (tr !== 2) return "It needs exactly 2 Traitors left in the game.";
   const max = smallParty() ? 5 : 9;
   if (living.length > max) return `It can be used once ${max} or fewer players remain.`;
@@ -3336,17 +3395,16 @@ async function startDoubleMurder(){
   if (turretOrMurderBusy() || voteBusy()) return;
   const R = roleMap(), living = livingIds();
   const traitors = living.filter(id => R[id] === "traitor"), candidates = living.filter(id => R[id] === "faithful");
-  if (!traitors.length || candidates.length < 2){ toast("There aren't enough Faithful left for a double murder"); return; }
+  if (!traitors.length || candidates.length < 2){ blindToast("There aren't enough Faithful left for a double murder", "A double murder can't be used right now"); return; }
   const k = traitors.length, F = candidates.length;
-  let r;
-  if (k === 1) r = { dm: "solo", chooser: traitors[0], shortlisters: [] };
-  else if (k === 2) r = { dm: "cross", chooser: null, shortlisters: traitors.slice() };
-  else { const chooser = nextChooser(traitors); r = { dm: "chooser", chooser, shortlisters: traitors.filter(id => id !== chooser).slice(0, 3) }; }
-  const per = r.shortlisters.length ? Math.max(1, Math.min(2, Math.floor(F / r.shortlisters.length))) : 0;
+  // Two shortlists every time, so the groups never give the Traitor count away. The chooser murders one from each.
+  const chooser = nextChooser(traitors), others = shuffle(traitors.filter(id => id !== chooser));
+  const r = { dm: "chooser", chooser, shortlisters: k === 1 ? [chooser] : k === 2 ? [others[0], chooser] : others.slice(0, 2) };
+  const per = Math.max(1, Math.min(nightShape("dmurder", living.length).P, F));
   trialPicks = {};
   try {
-    await setTurret({ round: (turretState()?.round || 0) + 1, mode: "dmurder", ...r, nomMin: per, nomMax: per, phase: r.dm === "solo" ? "vote" : "nominate", phaseAt: Date.now(), attempt: 1,
-      traitors, candidates, shortlist: r.dm === "solo" ? candidates.slice() : [], lists: null, victims: null, victim: null, tie: null });
+    await setTurret({ round: (turretState()?.round || 0) + 1, mode: "dmurder", ...r, nomMin: per, nomMax: per, phase: "nominate", phaseAt: Date.now(), attempt: 1,
+      traitors, candidates, shortlist: [], lists: null, victims: null, victim: null, tie: null });
     specialOpen = false;
     toast("Double murder: the Traitors have been summoned to the Turret");
   } catch(_){ toast("The double murder couldn't start. Try again."); }
@@ -3565,7 +3623,7 @@ async function startPlainSight(minutes, taskIndex){
   const R = roleMap(), living = livingIds();
   const traitors = living.filter(id => R[id] === "traitor");
   const candidates = living.filter(id => R[id] === "faithful");
-  if (!traitors.length){ toast("There are no Traitors left in the game"); return; }
+  if (!traitors.length){ blindToast("There are no Traitors left in the game", "The Turret can't be used right now"); return; }
   if (!candidates.length){ toast("There are no Faithful left to murder"); return; }
   const now = Date.now();
   const task = PLAIN_TASKS[taskIndex] || PLAIN_TASKS[Math.floor(Math.random() * PLAIN_TASKS.length)];
@@ -3589,15 +3647,17 @@ async function startTurret(){
   const R = roleMap(), living = livingIds();
   const traitors = living.filter(id => R[id] === "traitor");
   const candidates = living.filter(id => R[id] === "faithful");
-  if (!traitors.length){ toast("There are no Traitors left in the game"); return; }
+  if (!traitors.length){ blindToast("There are no Traitors left in the game", "The Turret can't be used right now"); return; }
   if (!candidates.length){ toast("There are no Faithful left to murder"); return; }
   const rule = recruitRule();
   const mode = rule === "forced" ? "recruit" : rule === "optional" ? "pending" : "murder";
   trialPicks = {};
   try {
-    const base = { round: (turretState()?.round || 0) + 1, mode, optional: rule === "optional", phase:"decide", phaseAt: Date.now(), traitors, candidates, shortlist: [], victim: null, tie: null };
+    // With 10 or fewer players left, a recruit night also has a murder. The new recruit has no say in it.
+    const alsoMurder = mode === "recruit" && living.length <= 10;
+    const base = { round: (turretState()?.round || 0) + 1, mode, alsoMurder, optional: rule === "optional", phase:"decide", phaseAt: Date.now(), traitors, candidates, shortlist: [], victim: null, murder: null, tie: null };
     await setTurret(mode === "pending" ? base : withShortlisting(base));
-    toast(mode === "recruit" ? (traitors.length > 1 ? "Night 1: the Traitors must recruit tonight" : "Only one Traitor is left, so they must recruit tonight")
+    if (blindHost()) toast("The Traitors have been summoned to the Turret"); else toast(mode === "recruit" ? (traitors.length > 1 ? "Night 1: the Traitors must recruit tonight" : alsoMurder ? "Only one Traitor is left: tonight they recruit and murder" : "Only one Traitor is left, so they must recruit tonight")
       : mode === "pending" ? "The Traitors may choose to murder or recruit tonight"
       : "The Traitors have been summoned to the Turret");
   } catch(_){ toast("The Turret couldn't open. Try again."); }
@@ -3612,13 +3672,23 @@ async function closeNominations(t){
     // Each shortlister's picks stay a separate list.
     const P = picksMap(), lists = {};
     shortlistersOf(t).forEach(id => { const p = P[id]; if (pickFor(t, p) && (p.noms || []).length) lists[id] = p.noms.filter(n => t.candidates.includes(n)); });
-    if (Object.keys(lists).length < Math.min(2, shortlistersOf(t).length)){ toast("Waiting for the shortlists"); return; }
+    if (!Object.keys(lists).length){ toast("Waiting for the shortlists"); return; }
+    if (Object.keys(lists).length === 1){ const k0 = Object.keys(lists)[0]; lists[k0 + "#2"] = lists[k0].slice(); }
     await setTurret({ ...t, phase:"vote", phaseAt: Date.now(), lists, shortlist: [...new Set(Object.values(lists).flat())] });
     return;
   }
   const shortlist = nominationsOf(t);
   if (!shortlist.length){ toast("No one has been nominated yet"); return; }
   if (t.mode === "murder" || t.mode === "betrayal") await recordShortlist(shortlist).catch(()=>{});
+  if (TWO_STEP_MODES.includes(t.mode)){
+    // The chooser's list: every shortlister's picks in turn, repeats kept, filled to the night's list length.
+    const P = picksMap(), base = [];
+    shortlistersOf(t).forEach(id => { const p = P[id]; if (pickFor(t, p)) (p.noms || []).forEach(n => { if (t.candidates.includes(n)) base.push(n); }); });
+    const L = nightShape(t.mode, livingIds().length).L, entries = [];
+    for (let i = 0; i < Math.max(L, base.length); i++) entries.push(base[i % base.length]);
+    await setTurret({ ...t, phase:"vote", phaseAt: Date.now(), shortlist, entries });
+    return;
+  }
   if (shortlist.length === 1) await setTurret({ ...t, phase:"chosen", phaseAt: Date.now(), shortlist, victim: shortlist[0], onlyOne: true });
   else await setTurret({ ...t, phase:"vote", phaseAt: Date.now(), shortlist });
 }
@@ -3635,8 +3705,10 @@ async function closeTurretVote(t){
   if (t.chooser){
     // One Traitor makes the choice: no ties to break.
     const p = P[t.chooser], pick = pickFor(t, p) && t.shortlist.includes(p.vote) ? p.vote : null;
-    if (!pick){ toast(nameOf(t.chooser) + " hasn't chosen yet"); return; }
-    await setTurret({ ...t, phase:"chosen", phaseAt: Date.now(), victim: pick });
+    if (!pick){ blindToast(nameOf(t.chooser) + " hasn't chosen yet", "The Traitors haven't chosen yet"); return; }
+    const murder = t.alsoMurder && p.mvote && p.mvote !== pick && t.candidates.includes(p.mvote) ? p.mvote : null;
+    if (t.alsoMurder && !murder){ blindToast(nameOf(t.chooser) + " hasn't chosen tonight's murder yet", "The Traitors haven't chosen yet"); return; }
+    await setTurret({ ...t, phase:"chosen", phaseAt: Date.now(), victim: pick, murder });
     return;
   }
   const att = t.attempt || 1;
@@ -3647,6 +3719,11 @@ async function closeTurretVote(t){
   if (leaders.length === 1) await setTurret({ ...t, phase:"chosen", phaseAt: Date.now(), victim: leaders[0], counts });
   else if (att === 1) await setTurret({ ...t, phase:"vote", phaseAt: Date.now(), attempt: 2, shortlist: leaders, firstTie: leaders, counts });
   else await setTurret({ ...t, phase:"chosen", phaseAt: Date.now(), victim: leaders[Math.floor(Math.random() * leaders.length)], randomPick: true, tie: leaders, counts });
+}
+// Recruit-and-murder nights: the murder comes from the rest of the shortlist (any other Faithful if it's empty).
+function murderOptions(t, recruit){
+  const rest = [...new Set(t.shortlist || [])].filter(id => id !== recruit && livingIds().includes(id));
+  return rest.length ? rest : (t.candidates || []).filter(id => id !== recruit && livingIds().includes(id));
 }
 async function pickVictim(id){
   const t = turretState(); if (!t) return;
@@ -3671,14 +3748,17 @@ function buildBatches(ids, fieldSize){
 }
 async function startMurder(){
   const t = turretState(); if (!t || t.phase !== "chosen" || (!t.victim && !t.failed)) return;
-  const victim = t.victim;
+  const both = t.mode === "recruit" && !!t.murder;   // recruit and murder
+  const victim = both ? t.murder : t.victim;
   const living = livingIds();
   if (victim && !living.includes(victim)){ toast("That player is no longer in the game"); return; }
-  const recruit = t.mode === "recruit";
+  if (both && !living.includes(t.victim)){ toast("That player is no longer in the game"); return; }
+  const recruit = t.mode === "recruit" && !both;
   const failed = !victim || !!t.noMurder;
   // The shield vote closes as breakfast starts. Its winner is protected from tonight's murder.
   const sv = shieldVoteFor(t), svResult = sv ? shieldVoteWinner(sv) : null, svWinner = svResult ? svResult.winner : null;
   if (svResult && svWinner) recordShieldVote(sv, svResult).catch(()=>{});
+  if (sv && sv.twoStep) recordPoll(sv).catch(()=>{});
   // The cull's victim is a Traitor: no shield can save them.
   const shielded = recruit || failed || (t.mode !== "cull" && (hasShield(victim) || (!!victim && victim === svWinner)));
   // A shield means nobody dies: everyone, the target included, is revealed as safe.
@@ -3701,7 +3781,7 @@ async function startMurder(){
   if (t.mode === "betrayal"){ const b = betrayalState() || {}; await putBetrayal({ ...b, used: true, armed: true, armedAt: now, traitors: t.traitors, sawBanish: false, done: false }); }
   if (t.chooser) await bumpStats(s => { s.chooserAt = { ...(s.chooserAt || {}), [t.chooser]: now }; }).catch(()=>{});
   const plan = { round, mode: t.mode || "murder", part: t.part || null, voteShield: svWinner,
-    shieldVote: sv ? { round: sv.round, game: sv.game, chain: !!sv.chain, winner: svWinner, votes: svWinner ? svResult.counts[svWinner] : 0, total: svResult.total, tie: !!svResult.tie, saved: !!victim && victim === svWinner } : null, shields: [...new Set(livingIds().filter(id => hasShield(id)).concat(svWinner ? [svWinner] : []))], pickers, ghostBets: ghostBetsLocked, victim: shielded ? null : victim, saved: shielded && !recruit && !failed ? victim : null, recruit: recruit ? victim : null, batches, finalSafe };
+    shieldVote: sv ? { round: sv.round, game: sv.game, chain: !!sv.chain, winner: svWinner, votes: svWinner ? svResult.counts[svWinner] : 0, total: svResult.total, tie: !!svResult.tie, saved: !!victim && victim === svWinner } : null, shields: [...new Set(livingIds().filter(id => hasShield(id)).concat(svWinner ? [svWinner] : []))], pickers, ghostBets: ghostBetsLocked, victim: shielded ? null : victim, saved: shielded && !recruit && !failed ? victim : null, recruit: recruit ? victim : both ? t.victim : null, batches, finalSafe };
   if (t.mode === "dmurder" && Array.isArray(t.victims)){
     // Both victims are revealed at the same breakfast; a shield saves either one on their own.
     const vs = t.victims.filter(id => living.includes(id));
@@ -3738,9 +3818,10 @@ async function putMurder(m){
 }
 async function endMurder(){
   const m = murderState(); if (!m) return;
-  // Ending early still settles the night if the final group was already on its way in.
+  // Ending early skips the rest of the reveal but always settles the night (murder, shield save or recruit),
+  // so the night is logged and Recommended next moves on to the Round Table.
   const plan = planState();
-  if (m.phase === "done" && !m.applied && plan && plan.round === m.round && m.final){ try { await applyBreakfast(m, plan); } catch(_){} }
+  if (!m.applied && plan && plan.round === m.round){ try { await applyBreakfast(m, plan); } catch(_){} }
   try {
     await putMurder({ ...m, phase:"closed" }); await expireShields(m.startedAt);
     await startBreak("Until the Round Table");
@@ -3748,11 +3829,12 @@ async function endMurder(){
 }
 
 /* ----- the host's recommended next event, following the flowcharts ----- */
-// Full game (the 20-player flowchart): alternate nights and Round Tables until 4 are out; then the special
-// rounds in order (murder in plain sight, a Round Table, the Safety Chain, the double banishment), with an
-// extra recruit night first whenever a lone Traitor is left; revive at 10 (or straight away if no Traitors are
-// left); from 11 down, nights on 11/9/7 and Round Tables on 10/8/6; the Betrayal on the night at 9 with exactly
-// 2 Traitors; the Fire Pit at 5. Small party (the 7-player flowchart): alternate, revive after the 3rd player
+// Full game: each starting size follows its plan on the "Game flow by player count" board (sizePlan below).
+// Opening: nights and Round Tables until 2 or 4 are out (16 left above 20); then that size's special rounds in
+// order, with an extra recruit night first whenever a lone Traitor is left; revive back to 10 (12-13: to 8;
+// 11: none); then nights on odd counts and Round Tables on even; the Betrayal on the night at 9 only with
+// all 4 Traitors in (14+); the cull at 7 with 3+; the Fire Pit at 5. Small party (the 7-player flowchart):
+// alternate, revive after the 3rd player
 // is out, Betrayal at 5 with 2 Traitors, Fire Pit at 4.
 function recommendNext(){
   const g = gameState(); if (!g.started) return null;
@@ -3768,37 +3850,151 @@ function recommendNext(){
   if (fireOpen()) return T("Fire Pit", `${n} players are left.`);
   if (!k && canRevive) return T("Revive", "No Traitors are left, so the revived player returns as a Traitor.");
   const nightRec = () => {
-    if (!betrayalUsed() && !betrayalBlock() && k >= 4 && randomTraitors()) return T("Betrayal (Special murders)", `The special rounds are over and all ${k} Traitors are still in.`);
-    if (!smallParty() && n === 7 && k >= 3 && !cullUsed()) return T("The cull (Special murders)", `${k} Traitors at the final 7: they must murder one of their own, so 2 remain.`);
-    if (!betrayalUsed() && !betrayalBlock() && k === 2 && (smallParty() ? n <= 5 : (n === 9 && !randomTraitors()))) return T("Betrayal (Special murders)", `${n} players and exactly 2 Traitors: the Betrayal's first chance.`);
-    if (recruitRule() === "forced") return T("Turret", "A lone Traitor must recruit tonight.");
+    if (!blindHost() && !betrayalUsed() && !betrayalBlock() && k >= 4 && randomTraitors() && n === 9 && sizePlan().betrayal9) return T("Betrayal (Special murders)", `The night at 9 with all ${k} Traitors still in.`);
+    if (!blindHost() && !smallParty() && n === 7 && k >= 3 && !cullUsed()) return T("The cull (Special murders)", `${k} Traitors at the final 7: they must murder one of their own, so 2 remain.`);
+    if (!blindHost() && !betrayalUsed() && !betrayalBlock() && k === 2 && (smallParty() ? n <= 5 : (n === 9 && !randomTraitors()))) return T("Betrayal (Special murders)", `${n} players and exactly 2 Traitors: the Betrayal's first chance.`);
+    if (recruitRule() === "forced") return T("Turret", n <= 10 ? "A lone Traitor must recruit tonight, and murder too." : "A lone Traitor must recruit tonight.");
     return T("Turret", "Next is a night.");
   };
+  if (microParty()){
+    // Walk the script against what has happened: M = night, B = Round Table, R = revive.
+    let sc = microScript(), i = 0;
+    const seq = ev.filter(e => e.type === "night" || (e.type === "vote" && !e.revote) || e.type === "revive").map(e => e.type === "night" ? "M" : e.type === "vote" ? "B" : "R");
+    for (const c of seq){
+      if (c === "R"){ const j = sc.indexOf("R"); if (j >= 0) sc = sc.slice(0, j) + sc.slice(j + 1); if (j >= 0 && j < i) i--; continue; }
+      if (sc[i] === "R" && !canRevive) sc = sc.slice(0, i) + sc.slice(i + 1);
+      i++;
+    }
+    let nx = sc[i];
+    if (nx === "R" && !canRevive) nx = sc[i + 1];
+    if (nx === "R") return T("Revive", "The first banishment is done: time for the revive.");
+    if (nx === "M") return T("Turret", !last ? "Night 1." : "Next is a night.");
+    if (nx === "B") return T("Round Table (Start vote)", n === 4 && i === sc.length - 1 ? "The last banishment before the Fire Pit at 3." : "Next is a banishment.");
+    return T("Round Table (Start vote)", "A shield saved someone, so there's one extra Round Table before the Fire Pit at 3.");
+  }
   if (smallParty()){
     if (canRevive && elims >= 3) return T("Revive", "The third player is out.");
-    if (!last) return T("Turret", tinyParty() ? "Night 1: the Traitor must recruit." : "Night 1.");
+    if (!last) return T("Turret", recruitRule() === "forced" ? "Night 1: a lone Traitor must recruit, and murder too." : "Night 1.");
     return lastWasNight ? T("Round Table (Start vote)", "Nights and Round Tables alternate.") : nightRec();
   }
   if (!last) return T("Turret", recruitRule() === "forced" ? "Night 1: with 2 Traitors, they must recruit." : "Night 1.");
-  if (canRevive && n <= 10) return T("Revive", `${n} players are left: time for the revive.`);
+  // Each starting size follows its own plan (the "Game flow by player count" board).
+  const plan = sizePlan(), fp = fireAt();
   const lone = k === 1 && n >= 7;
-  if (elims >= 4 && !doubleUsed()){
-    const plainAt = ev.findIndex(e => e.type === "night" && e.mode === "plain");
-    const rt3 = plainAt >= 0 && ev.slice(plainAt + 1).some(e => e.type === "vote" && !e.revote);
-    if (!mipsUsed()) return lone ? T("Turret (extra recruit night)", "Only 1 Traitor is left: they recruit before the special rounds go on.") : T("Murder in plain sight (Special murders)", "4 players are out: the special rounds begin.");
-    if (!rt3) return T("Round Table (Start vote)", "After murder in plain sight comes a regular banishment.");
-    if (!chainUsed()) return lone ? T("Turret (extra recruit night)", "Only 1 Traitor is left: they recruit before the Safety Chain.") : T("Safety Chain (Special murders)", "Next special round.");
-    return T("Double banishment", "Next special round.");
+  // The special rounds always begin after a Round Table.
+  const started = plan.order.length > 0 && nextSpecial(plan.order, ev) !== plan.order[0];
+  const openingDone = started || ((plan.openLeft ? n <= plan.openLeft : elims >= plan.openOut) && !lastWasNight);
+  const next = nextSpecial(plan.order, ev);
+  if (openingDone && next && n > fp){
+    const names = { plain: "Murder in plain sight (Special murders)", chain: "Safety Chain (Special murders)", double: "Double banishment", dm: "Double murder (Special murders)" };
+    const first = !started, lastOne = plan.order[plan.order.length - 1] === next && plan.order.filter(o => o === next).length === 1;
+    const lead = first ? (plan.openLeft ? `${n} players are left: the special rounds begin. ` : `${elims} players are out: the special rounds begin. `) : lastOne ? "The last special round. " : "Next special round. ";
+    const why = { plain: lead + "The Traitors get a task.", chain: lead + "Murder from the unsafe.", double: lead + "The two with the most votes leave.", dm: lead + "Two Faithful are murdered, one shortlist each." };
+    if (next === "rt") return T("Round Table (Start vote)", "Between special rounds comes a regular banishment.");
+    if (lone && next !== "double") return T("Turret (extra recruit night)", `Only 1 Traitor is left: they recruit before the ${next === "plain" ? "special rounds go on" : next === "chain" ? "Safety Chain" : "double murder"}.`);
+    return T(names[next], why[next]);
   }
-  if (elims >= 4 && doubleUsed() && !dmUsed()) return lone ? T("Turret (extra recruit night)", "Only 1 Traitor is left: they recruit before the double murder.") : T("Double murder (Special murders)", "The last special round: two Faithful are murdered, one shortlist each.");
-  if (elims < 4 || n > 11) return lastWasNight ? T("Round Table (Start vote)", "Nights and Round Tables alternate.") : nightRec();
-  // From 11 down: nights on odd numbers, Round Tables on even, so the night at 9 and the banishment at 6 line up.
+  // The revive comes where it keeps nights and Round Tables alternating into the final stretch
+  // (nights on odd counts, Round Tables on even); failing that, once the count is 2 below its mark.
+  if (openingDone && !next && canRevive && plan.reviveAt){
+    const clash = n <= 11 && (lastWasNight ? n % 2 === 1 : n % 2 === 0);
+    if ((clash && n <= plan.reviveAt + 1) || n <= plan.reviveAt - 2) return T("Revive", `The special rounds are done and ${n} players are left: time for the revive.`);
+  }
+  if (!openingDone || n > 11) return lastWasNight ? T("Round Table (Start vote)", "Nights and Round Tables alternate.") : nightRec();
+  // The final stretch: nights on odd numbers, Round Tables on even, so the night at 9 and the banishment at 6 line up.
   if (n % 2 === 1){ const r = nightRec(); return lastWasNight && r.why === "Next is a night." ? T(r.title, `No Round Table now: with ${n} left, the next step is another night.`) : r; }
   return T("Round Table (Start vote)", n === 6 ? "The final 6 is always a banishment." : `${n} players: a Round Table.`);
 }
+// The plan for this game's starting size: how long the opening runs, which special rounds, where the revive goes.
+// Fewer special rounds as the starting count drops: 20 four, 19 three, 13-18 two, 12 one, 11 none.
+// Each order is chosen so nights and Round Tables keep alternating all the way to the Fire Pit (with the revive).
+const PLAN_ORDERS = { 20: ["plain","rt","chain","double","dm"], 19: ["plain","rt","chain","rt","dm"], 18: ["plain","rt","chain"],
+  17: ["plain","rt","dm"], 16: ["plain","rt","chain"], 15: ["plain","rt","dm"], 14: ["plain","rt","chain"],
+  13: ["plain","rt","dm"], 12: ["plain"], 11: [] };
+const PLAN_OPEN = { 20: 4, 19: 4, 18: 2, 17: 2, 16: 4, 15: 2, 14: 2, 13: 2, 12: 2, 11: 2 };
+// This game's order, drawn at the start: special nights shuffled among the night slots, special banishments
+// among the banishment slots, so nights and Round Tables still alternate. The double murder never comes first.
+// At 12, 13, 15 and 17 a coin flip picks murder in plain sight or the Safety Chain.
+function drawSpecialOrder(n){
+  const base = PLAN_ORDERS[n <= 20 ? Math.max(11, n) : n % 2 ? 19 : 20].slice();
+  // Sizes that use only one of plain sight and the Safety Chain (12, 13, 15, 17): a coin flip decides which.
+  if (base.includes("plain") && !base.includes("chain") && Math.random() < 0.5) base[base.indexOf("plain")] = "chain";
+  const isNight = o => o === "plain" || o === "chain" || o === "dm";
+  let nights = base.filter(isNight), bans = base.filter(o => !isNight(o));
+  for (let i = 0; i < 20; i++){ nights = shuffle(nights.slice()); if (nights[0] !== "dm" || nights.length < 2) break; }
+  bans = shuffle(bans.slice());
+  return base.map(o => isNight(o) ? nights.shift() : bans.shift());
+}
+const drawnOrder = () => { const o = isTrial() ? trialGame.specialOrder : hostSpecials && hostSpecials.order; return Array.isArray(o) ? o : null; };
+function sizePlan(){
+  const N = gameState().players || allPlayers().length;
+  const pl = sizePlanBase(N), drawn = drawnOrder();
+  return drawn && drawn.length === pl.order.length ? { ...pl, order: drawn } : pl;
+}
+function sizePlanBase(N){
+  if (N <= 20){ const M = Math.max(11, N); return { N, order: PLAN_ORDERS[M], openOut: PLAN_OPEN[M], reviveAt: N >= 14 ? 10 : N >= 12 ? 8 : 0, betrayal9: N >= 14 }; }
+  return { N, order: PLAN_ORDERS[N % 2 ? 19 : 20], openLeft: 16, reviveAt: 10, betrayal9: true };   // odd sizes use 19's order
+}
+// Which special round is next, read from what has happened so far.
+function nextSpecial(order, ev){
+  let ptr = -1;
+  for (const s of order){
+    if (s === "rt"){
+      const i = ev.findIndex((e, j) => j > ptr && e.type === "vote" && !e.revote && !e.double && !e.endgame);
+      if (i < 0) return "rt"; ptr = i;
+    } else {
+      const used = s === "plain" ? mipsUsed() : s === "chain" ? chainUsed() : s === "double" ? doubleUsed() : dmUsed();
+      if (!used) return s;
+      const i = s === "double" ? ev.findIndex((e, j) => j > ptr && e.type === "vote" && e.double)
+        : ev.findIndex((e, j) => j > ptr && e.type === "night" && e.mode === (s === "dm" ? "dmurder" : s));
+      if (i >= 0) ptr = i;
+    }
+  }
+  return null;
+}
 function recommendHtml(){
   const r = recommendNext(); if (!r) return "";
-  return `<span class="recommend"><span class="kicker">Recommended next</span> <b>${escapeHtml(r.title)}</b> <span class="muted">${escapeHtml(r.why)}</span></span>`;
+  if (blindHost()){
+    // Only the step itself: no reasons and no order, since those can give away the Traitors' numbers.
+    const title = r.title.replace(/ \((extra recruit night)\)$/, "");
+    return `<span class="recommend"><span class="kicker">Recommended next</span> <b>${escapeHtml(title)}</b>${recGoBtn(r)}</span>`;
+  }
+  const LBL = { plain: "Plain sight", rt: "Round Table", chain: "Safety Chain", double: "Double banishment", dm: "Double murder" };
+  const ord = randomTraitors() && !smallParty() ? sizePlan().order : [];
+  const ordTxt = ord.length ? `<span class="muted" style="display:block">This game's special rounds (only you see this): ${ord.map(o => LBL[o]).join(" · ")}</span>` : "";
+  return `<span class="recommend"><span class="kicker">Recommended next</span> <b>${escapeHtml(r.title)}</b> <span class="muted">${escapeHtml(r.why)}</span>${recGoBtn(r)}${ordTxt}</span>`;
+}
+// One tap starts whatever Recommended next suggests (or opens its setup, for rounds that need a choice first).
+function recGoLabel(r){
+  const t = r.title;
+  return t.startsWith("Murder in plain sight") ? "Set up murder in plain sight" : t.startsWith("Safety Chain") ? "Set up the Safety Chain"
+    : t.startsWith("Revive") ? (reviveIds().length === 1 ? "Revive the eligible player" : "Start the revive vote")
+    : t.startsWith("Round Table") ? "Start the Round Table" : t.startsWith("Fire Pit") ? (livingIds().length <= 2 ? "Start the final reveal" : "Start the Fire Pit")
+    : t.startsWith("Double banishment") ? "Start the double banishment" : t.startsWith("Double murder") ? "Start the double murder"
+    : t.startsWith("The cull") ? "Start the cull" : t.startsWith("Betrayal") ? "Start the Betrayal" : "Start the Turret";
+}
+function recGoBtn(r){
+  if (voteBusy() || turretOrMurderBusy() || fireLive(fireState())) return "";
+  return `<span style="display:block;margin-top:6px"><button class="btn small solid" type="button" data-act="rec-go">${escapeHtml(recGoLabel(r))}</button></span>`;
+}
+async function goRecommended(){
+  const r = recommendNext(); if (!r || voteBusy() || turretOrMurderBusy()) return;
+  const t = r.title;
+  if (t.startsWith("Turret")) return startTurret();
+  if (t.startsWith("Round Table")) return startVote();
+  if (t.startsWith("Double banishment")) return startDouble();
+  if (t.startsWith("Murder in plain sight")){ specialOpen = false; chainSetup = false; plainSetup = true; plainSel = null; renderWall(); return; }
+  if (t.startsWith("Safety Chain")){ specialOpen = false; plainSetup = false; chainSetup = true; chainStarter = null; renderWall(); return; }
+  if (t.startsWith("Double murder")) return startDoubleMurder().then(() => renderWall());
+  if (t.startsWith("The cull")) return startCull().then(() => renderWall());
+  if (t.startsWith("Betrayal")) return startBetrayal().then(() => renderWall());
+  if (t.startsWith("Fire Pit")) return startFirePit();
+  if (t.startsWith("Revive")){
+    const ids = reviveIds(); if (!ids.length) return;
+    if (ids.length === 1){ await putRvote({ game: svGame(), round: Date.now(), open: false, candidates: ids, winner: ids[0], counts: {}, closedAt: Date.now(), solo: true }); await revivePlayer(ids[0]); }
+    else { await startReviveVote(); powersOpen = true; }
+    renderWall(); return;
+  }
 }
 
 /* ----- the shield vote ----- */
@@ -3822,12 +4018,16 @@ function shieldVoteFor(t){
 async function ensureShieldVote(t){
   if (!gameState().started || !t || shieldVoteFor(t)) return;
   const firstNight = !(statsNow().events || []).some(e => e.type === "night");
-  if (tinyParty() && firstNight) return;
+  // The small party's Night 1 has no shield, but everyone still goes through the same two steps.
+  const noShield = tinyParty() && firstNight && t.mode === "recruit" && !t.alsoMurder;
+  const twoStep = TWO_STEP_MODES.includes(t.mode);
+  if (noShield && !twoStep) return;
   if (isTrial()) trialSvotes = {};
   // During a Safety Chain the vote is only between the unsafe players, and the winner also gets the Dagger.
   const c = t.mode === "chain" ? chainState() : null;
   const candidates = c ? c.remaining.filter(id => livingIds().includes(id)) : null;
-  await putSvote({ round: t.round, game: svGame(), open: true, openedAt: Date.now(), voters: livingIds(), candidates, chain: !!c });
+  const shape = twoStep ? nightShape(t.mode, livingIds().length, candidates) : null;
+  await putSvote({ round: t.round, game: svGame(), open: true, openedAt: Date.now(), voters: livingIds(), candidates, chain: !!c, twoStep, shape, noShield });
 }
 async function closeShieldVote(){
   const sv = svoteState();
@@ -3839,11 +4039,15 @@ function shieldVoteWinner(sv){
   (sv.voters || []).forEach(id => {
     const v = V[id];
     if (!v || v.round !== sv.round || v.game !== sv.game) return;
+    if (sv.noShield) return;
     inCount++;
     if (R[id] === "traitor" || !living.includes(id)) return;                    // Traitors' votes don't count
-    if (!v.target || v.target === id || !living.includes(v.target)) return;
-    if (sv.candidates && !sv.candidates.includes(v.target)) return;
-    counts[v.target] = (counts[v.target] || 0) + 1; total++; valid[id] = v.target;
+    // Two-step nights give each player 2 or 3 shield votes, for different players.
+    const tg = [...new Set(v.targets || (v.target ? [v.target] : []))].slice(0, sv.shape ? sv.shape.P : 1)
+      .filter(x => x !== id && living.includes(x) && (!sv.candidates || sv.candidates.includes(x)));
+    if (!tg.length) return;
+    tg.forEach(x => { counts[x] = (counts[x] || 0) + 1; total++; });
+    valid[id] = tg;
   });
   const max = Math.max(0, ...Object.values(counts));
   const top = Object.keys(counts).filter(k => counts[k] === max);
@@ -3873,7 +4077,7 @@ function renderShieldVote(force){
   const live = !!(sv && sv.open && sv.game === svGame() && gameState().started);
   let html = "", key = "";
   const pl = planState(), res = pl && pl.shieldVote;
-  if (!live && sv && !sv.open && sv.game === svGame() && gameState().started && murderActive() && isHostView() && !isPlayerView() && res && res.round === sv.round && res.game === sv.game){
+  if (!live && sv && !sv.open && sv.game === svGame() && gameState().started && murderActive() && isHostView() && !isPlayerView() && !blindHost() && res && res.round === sv.round && res.game === sv.game){
     // Only the host sees the result, and only while breakfast is on.
     key = ["hr", res.round, res.winner, res.votes].join("|");
     html = `<span class="kicker">The shield vote${res.chain ? " · Safety Chain" : ""} · only you can see this</span>
@@ -3885,6 +4089,8 @@ function renderShieldVote(force){
     html = `<span class="kicker">The shield vote${sv.chain ? " · Safety Chain" : ""}</span><h3>Open until breakfast</h3>
       <p style="margin:0">${r.inCount} of ${(sv.voters || []).length} votes are in. ${sv.chain ? `Everyone votes for one of the unsafe. The winner secretly gets a shield for tonight's murder and the Dagger, even if they're a Traitor.` : "The player with the most votes from the Faithful is protected from tonight's murder."} Traitors' votes don't count.</p>
       <p class="muted" style="margin:0">It closes when you start breakfast. Only the winner is told, as breakfast starts.</p>`;
+  } else if (live && sv.twoStep){
+    html = "";   // the two-step night panel carries the shield vote
   } else if (live && isPlayerView() && !isScreenView() && (sv.voters || []).includes(me) && living.includes(me)){
     const mine = mySvoteView(), pick = mine && mine.round === sv.round && mine.game === sv.game ? mine.target : null;
     const opts = (sv.candidates || living).filter(id => id !== me && living.includes(id));
@@ -3915,16 +4121,25 @@ async function svBotAutomation(){
   const bots = isTrial() ? (sv.voters || []).filter(id => id !== TRIAL_ME) : liveBots().filter(id => (sv.voters || []).includes(id));
   for (const id of bots){
     if (!living.includes(id)) continue;
-    const cur = svotesMap()[id]; if (cur && cur.round === sv.round && cur.game === sv.game) continue;
-    const k = sv.game + ":" + sv.round + ":" + id;
+    const cur0 = svotesMap()[id], cur = cur0 && cur0.round === sv.round && cur0.game === sv.game ? cur0 : null;
+    if (cur && (!sv.twoStep || (cur.poll || []).length)) continue;
+    const k = sv.game + ":" + sv.round + ":" + id + (cur ? ":poll" : "");
     if (!svBotAt[k]) svBotAt[k] = now + 2000 + Math.random() * 8000;
     if (now < svBotAt[k]) continue;
     const opts = (sv.candidates || living).filter(x => x !== id && living.includes(x));
-    const data = { round: sv.round, game: sv.game, target: opts[Math.floor(Math.random() * opts.length)] || null, at: now };
+    let data;
+    if (!cur){
+      const n = sv.twoStep ? (sv.shape || {}).P || 1 : 1, picks = shuffle(opts.slice()).slice(0, n);
+      data = { round: sv.round, game: sv.game, targets: picks, target: picks[0] || null, at: now };
+    } else {
+      const sh = sv.shape || { L: 3, pick: 1, groups: 1 }, L = nightRandomList(sv, id, sh.L);
+      const poll = sh.groups === 2 ? [L[Math.floor(Math.random() * L.length / 2)], L[L.length / 2 + Math.floor(Math.random() * L.length / 2)]] : [L[Math.floor(Math.random() * L.length)]];
+      data = { ...cur, poll: poll.filter(Boolean), pollAt: now };
+    }
     if (isTrial()) trialSvotes[id] = data;
     else { svotes[id] = data; await db.doc("svotes/" + id).set(data).catch(()=>{}); }
   }
-  if (isTrial()) renderShieldVote(false);
+  if (isTrial()){ renderShieldVote(false); renderNight(false); }
 }
 setInterval(svBotAutomation, 1000);
 // The winner's private pop-up, shown as breakfast starts.
@@ -4023,7 +4238,9 @@ async function turretAutomation(){
         if (!(P[id] && P[id].round === t.round && P[id].decide)) setBotPick("tpicks", id, { round: t.round, decide: Math.random() < 0.5 ? "recruit" : "murder" });
       });
       const picks = t.traitors.map(id => P[id] && P[id].round === t.round ? P[id].decide : null);
-      if (picks.every(Boolean) && picks.every(x => x === picks[0])) await decideMode(t, picks[0]);
+      // Recruiting needs both Traitors. One "Murder" settles it straight away.
+      if (picks.includes("murder")) await decideMode(t, "murder");
+      else if (picks.every(x => x === "recruit")) await decideMode(t, "recruit");
       else await fanOut(t, false);
     } else if (t && t.phase === "offer"){
       const P = picksMap(), p = P[t.victim];
@@ -4031,6 +4248,14 @@ async function turretAutomation(){
         setBotPick("tpicks", t.victim, { round: t.round, offer: Math.random() < 0.7 ? "accept" : "decline" });
       const ans = P[t.victim] && P[t.victim].round === t.round ? P[t.victim].offer : null;
       if (ans === "accept" || ans === "decline") await resolveOffer(t, ans === "accept");
+    } else if (t && t.mode === "plain" && t.phase === "task" && blindHost()){
+      const P = picksMap(), rep = t.traitors.map(id => P[id] && P[id].round === t.round ? P[id].plainReport : null).find(Boolean);
+      if (rep) await resolvePlain(rep.victim && t.candidates.includes(rep.victim) && livingIds().includes(rep.victim) ? rep.victim : null);
+      else if (now >= t.phaseAt + TRIAL_PICK_MS * 3 && t.traitors.some(isBotId)){
+        // Bots (and trial sample players) complete the task and name a victim.
+        const bot = t.traitors.find(isBotId), pool = t.candidates.filter(id => livingIds().includes(id));
+        if (pool.length) setBotPick("tpicks", bot, { round: t.round, sub: t.sub || 0, plainReport: { victim: pool[Math.floor(Math.random() * pool.length)], at: now } });
+      }
     } else if (t && (t.phase === "nominate" || t.phase === "vote")){
       if (now >= t.phaseAt + TRIAL_PICK_MS){
         // Bots (and trial sample players) play their part: shortlisters shortlist, the chooser chooses.
@@ -4038,16 +4263,17 @@ async function turretAutomation(){
         if (t.phase === "nominate") shortlistersOf(t).filter(isBotId).forEach(id => {
           const p = BP[id];
           if (pickFor(t, p) && p.noms && p.noms.length) return;
-          const taken = nominationsOf(t), pool = shuffle(t.candidates.filter(c => !taken.includes(c)));
+          const taken = TWO_STEP_MODES.includes(t.mode) ? [] : nominationsOf(t), pool = shuffle(t.candidates.filter(c => !taken.includes(c)));
           const lo = t.nomMin || 1, hi = t.nomMax || 2, n = lo + Math.floor(Math.random() * (hi - lo + 1));
           if (pool.length) setBotPick("tpicks", id, { round: t.round, sub, noms: pool.slice(0, n), vote: null });
         });
         else if (t.mode === "dmurder") dmBotVotes(t, sub);
         else (t.chooser ? [t.chooser] : t.traitors).filter(isBotId).forEach(id => {
           const p = BP[id];
-          if (pickFor(t, p) && p.vote && (p.attempt || 1) === (t.attempt || 1)) return;
+          if (pickFor(t, p) && p.vote && (p.attempt || 1) === (t.attempt || 1) && (!t.alsoMurder || p.mvote)) return;
           const opts = t.mode === "cull" ? t.shortlist.filter(x => x !== id) : t.shortlist;
-          if (opts.length) setBotPick("tpicks", id, { ...(pickFor(t, p) ? p : { noms: [] }), round: t.round, sub, attempt: t.attempt || 1, vote: opts[Math.floor(Math.random() * opts.length)] });
+          const vote = opts[Math.floor(Math.random() * opts.length)], mopts = murderOptions(t, vote);
+          if (opts.length) setBotPick("tpicks", id, { ...(pickFor(t, p) ? p : { noms: [] }), round: t.round, sub, attempt: t.attempt || 1, vote, ...(t.alsoMurder ? { mvote: mopts[Math.floor(Math.random() * mopts.length)] || null } : {}) });
         });
       }
       const pr = turretProgress(t);
@@ -4076,7 +4302,8 @@ async function turretAutomation(){
 }
 async function applyBreakfast(m, plan){
   await putMurder({ ...m, applied: true });
-  await logEvent({ type:"night", kind: plan.recruit ? "recruit" : plan.victim ? "murder" : plan.saved ? "shielded" : "none", id: plan.recruit || plan.victim || plan.saved || null, mode: plan.mode || "murder", shields: plan.shields || [] });
+  await logEvent({ type:"night", kind: plan.recruit ? "recruit" : plan.victim ? "murder" : plan.saved ? "shielded" : "none", id: plan.recruit || plan.victim || plan.saved || null, mode: plan.mode || "murder", shields: plan.shields || [],
+    ...(plan.recruit && (plan.victim || plan.saved) ? { murdered: plan.victim || null, saved: plan.saved || null } : {}) });
   for (const v of (plan.victims || (plan.victim ? [plan.victim] : []))){
     await setStatus(v, "murdered");
     await scoreBets(plan.ghostBets, v, "Murder");
@@ -4099,18 +4326,42 @@ function renderTurret(force){
   const t = turretState(), m = murderState();
   let html = "", key = "";
 
-  if (host && gameState().started && plainSetup && !turretActive() && !murderActive()){
+  if (host && gameState().started && plainSetup && !turretActive() && !murderActive() && blindHost()){
+    key = "plainsetup-blind";
+    html = `<span class="kicker">Murder in plain sight</span><h3>Give the Traitors a secret task</h3>
+      <p style="margin:0;max-width:56ch;margin-inline:auto">You're playing blind, so the site picks the task at random and only the Traitors see it. They report on their phones when it's done. This can only be used once per game.</p>
+      <div class="acts"><button class="btn solid" type="button" data-turret="plain-start-random">Give the Traitors their task</button><button class="link" type="button" data-turret="plain-cancel">Cancel</button></div>`;
+  } else if (host && gameState().started && plainSetup && !turretActive() && !murderActive()){
     key = ["plainsetup", plainTask].join("|");
     html = `<span class="kicker">Murder in plain sight</span><h3>Choose the Traitors' task</h3>
       <p style="margin:0;max-width:56ch;margin-inline:auto">The Traitors must complete this task without being caught. This can only be used once per game.</p>
       <div class="task-list" role="radiogroup" aria-label="Task">${PLAIN_TASKS.map((t, i) => `<button class="task-opt" type="button" role="radio" aria-checked="${plainTask === i}" data-plaintask="${i}"><span class="task-num">${i + 1}</span><span>${escapeHtml(t)}</span></button>`).join("")}</div>
       <div class="acts"><button class="btn solid" type="button" data-turret="plain-start" ${plainTask == null ? "disabled" : ""}>${plainTask == null ? "Choose a task" : "Give the Traitors their task"}</button><button class="link" type="button" data-turret="plain-cancel">Cancel</button></div>`;
   } else if (host && gameState().started && (turretActive() || murderActive())){
-    if (!murderActive() && t.mode === "plain" && t.phase === "task"){
-      key = ["plaintask", t.round, plainSel].join("|");
+    if (blindHost() && !murderActive()){
+      // Blind host: progress and the buttons that keep the night moving, never names or the Traitors' plans.
+      key = ["htblind", t.round, t.mode, t.phase, nightProgressHtml(t), JSON.stringify(noticeState())].join("|");
+      const label = { plain: "Murder in plain sight", chain: "Safety Chain · The Turret", dmurder: "Double murder · The Turret", cull: "The cull · The Turret" }[t.mode] || "The Turret";
+      const cullOn = (() => { const n = noticeState(); return !!(n && n.active && n.kind === "cull"); })();
+      let body = `<p style="margin:0">The Traitors are making their choices on their phones. It moves on by itself.</p>`, acts = "";
+      if (t.mode === "plain" && t.phase === "task") body = `<p style="margin:0">The Traitors have a secret task. When it's done (or they give up), they report it on their phones, and the night closes by itself.</p>`;
+      else if (t.phase === "nominate") acts = `<button class="btn small" type="button" data-turret="close-noms">Close the shortlist</button>`;
+      else if (t.phase === "vote" && !t.chooser) acts = `<button class="btn small" type="button" data-turret="close-vote">Close the Traitors' vote</button>`;
+      else if (t.phase === "tie"){ body = `<p style="margin:0">The Traitors are tied. Let fate choose.</p>`; acts = `<button class="btn small danger" type="button" data-turret="tie-random">Choose at random</button>`; }
+      else if (t.phase === "chosen"){
+        body = `<div class="verdict">The Traitors have made their choice.</div><p class="muted" style="margin:0">Start breakfast when everyone is gathered.</p>`;
+        acts = t.mode === "cull"
+          ? (cullOn ? `<button class="btn solid" type="button" data-turret="cull-start">Start breakfast</button>` : `<button class="btn solid danger" type="button" data-turret="cull-announce">Announce: a Traitor has turned on a Traitor</button>`)
+          : `<button class="btn solid" type="button" data-turret="start-murder">Start breakfast</button>`;
+      }
+      html = `<span class="kicker">${label} · Night ${t.round}</span><h3>The Traitors are meeting</h3>${body}${nightProgressHtml(t)}
+        <div class="acts">${acts}<button class="link" type="button" data-turret="cancel">Cancel the Turret</button></div>`;
+    } else if (!murderActive() && t.mode === "plain" && t.phase === "task"){
+      key = ["plaintask", t.round, plainSel, nightProgressHtml(t)].join("|");
       html = `<span class="kicker">Murder in plain sight · Night ${t.round}</span><h3>The Traitors are on the hunt</h3>
         <p style="margin:0">Their task: <b>${escapeHtml(t.task)}</b></p>
         <p class="muted" style="margin:0">When the Traitors tell you it's done, check their proof, then choose the victim they named.</p>
+        ${nightProgressHtml(t)}
         <div class="choices">${t.candidates.filter(id => livingIds().includes(id)).map(id => choiceBtn(id, plainSel ? [plainSel] : [], "data-plainsel")).join("")}</div>
         <div class="acts">
           <button class="btn solid danger" type="button" data-turret="plain-confirm" ${plainSel ? "" : "disabled"}>${plainSel ? `Task done: murder ${escapeHtml(nameOf(plainSel))}` : "Choose the victim"}</button>
@@ -4118,7 +4369,7 @@ function renderTurret(force){
         </div>`;
     } else if (murderActive()){
       const shownN = m.shown.reduce((a, b) => a + b.ids.length, 0) + (m.final ? m.final.safe.length + 1 : 0);
-      const plan = planState();
+      const plan = blindHost() ? null : planState();
       key = ["hm", m.round, m.stage, shownN].join("|");
       const savedNote = plan && plan.saved ? `<b>${escapeHtml(nameOf(plan.saved))}</b> was targeted but their shield saved them, so nobody dies.` : "";
       const status = m.stage === "done"
@@ -4131,7 +4382,7 @@ function renderTurret(force){
     } else {
       const pr = turretProgress(t), P = picksMap();
       const noms = nominationsOf(t);
-      key = ["ht", t.round, t.phase, t.attempt, JSON.stringify(pr), JSON.stringify(noms), t.victim, JSON.stringify(t.tie)].join("|");
+      key = ["ht", t.round, t.phase, t.attempt, JSON.stringify(pr), JSON.stringify(noms), t.victim, JSON.stringify(t.tie), nightProgressHtml(t), JSON.stringify(noticeState())].join("|");
       const waitTxt = "<span class=\"muted\">waiting…</span>";
       const perTraitor = t.traitors.map(id => {
         const p = pickFor(t, P[id]) ? P[id] : null;
@@ -4148,10 +4399,10 @@ function renderTurret(force){
       if (t.phase === "decide"){
         const P2 = picksMap();
         const list = t.traitors.map(id => { const d = P2[id] && P2[id].round === t.round ? P2[id].decide : null; return `<li><b>${escapeHtml(nameOf(id))}</b> → ${d ? (d === "recruit" ? "Recruit" : "Murder") : '<span class="muted">deciding…</span>'}</li>`; }).join("");
-        body = `<p style="margin:0">With ${livingIds().length} players left and only 2 Traitors, the Traitors may recruit instead of murdering. If they agree, the night goes their way. If they're split, you decide.</p><ul class="turret-list">${list}</ul>`;
+        body = `<p style="margin:0">With ${livingIds().length} players left and only 2 Traitors, the Traitors may recruit instead of murdering. They only recruit if both choose Recruit; if either chooses Murder, they murder. It moves on by itself.</p><ul class="turret-list">${list}</ul>`;
         acts = `<button class="btn small danger" type="button" data-turret="decide-murder">Go with murder</button><button class="btn small" type="button" data-turret="decide-recruit">Go with recruit</button>`;
       } else if (t.phase === "offer"){
-        body = `<div class="verdict">${escapeHtml(nameOf(t.victim))} has been offered a place among the Traitors.</div><p class="muted" style="margin:0">Waiting for their answer on their phone. If they decline, the Traitors murder someone instead.</p>`;
+        body = `<div class="verdict">${escapeHtml(nameOf(t.victim))} has been offered a place among the Traitors.</div><p class="muted" style="margin:0">Waiting for their answer on their phone. If they decline, nobody is murdered tonight.</p>`;
         acts = `<button class="btn small" type="button" data-turret="offer-accept">They accepted</button><button class="btn small danger" type="button" data-turret="offer-decline">They declined</button>`;
       } else if (t.phase === "nominate"){
         body = `<p style="margin:0">${t.declined ? `${escapeHtml(nameOf(t.declined))} turned down the offer, so the Traitors must murder tonight. ` : ""}${t.mode === "recruit" && t.optional ? "The Traitors chose to recruit. The recruit will be able to say no. " : ""}${namesList(t.shortlisters || [])} ${(t.shortlisters || []).length > 1 ? "are each" : "is"} shortlisting ${howMany} Faithful. ${t.chooser ? `<b>${escapeHtml(nameOf(t.chooser))}</b> will choose the ${target} from the shortlist.` : ""} ${pr.nominated} of ${pr.nomTotal} shortlists are in.</p><ul class="turret-list">${perTraitor}</ul>`;
@@ -4163,12 +4414,15 @@ function renderTurret(force){
         acts = "";
       } else if (t.phase === "vote"){
         body = t.chooser
-          ? `<p style="margin:0">${t.mode === "recruit" && !(t.shortlisters || []).length ? "Only one Traitor is left, so they must recruit. The recruit can't refuse. " : ""}${t.mode === "chain" ? "The unsafe" : (t.shortlisters || []).length ? "Shortlist" : "Every Faithful"}: ${namesList(t.shortlist)}. <b>${escapeHtml(nameOf(t.chooser))}</b> is choosing the ${target}.</p><ul class="turret-list">${perTraitor}</ul>`
+          ? `<p style="margin:0">${t.mode === "recruit" && !(t.shortlisters || []).length ? (t.alsoMurder ? "Only one Traitor is left, so they must recruit and murder. The recruit can't refuse. " : "Only one Traitor is left, so they must recruit. The recruit can't refuse. ") : ""}${t.mode === "chain" ? "The unsafe" : (t.shortlisters || []).length ? "Shortlist" : "Every Faithful"}: ${namesList(t.shortlist)}. <b>${escapeHtml(nameOf(t.chooser))}</b> is choosing the ${target}.</p><ul class="turret-list">${perTraitor}</ul>`
           : `<p style="margin:0">${(t.attempt || 1) > 1 ? `The first vote tied, so the Traitors are voting again between ${namesList(t.shortlist)}. Another tie and the victim is chosen at random.` : `Shortlist: ${namesList(t.shortlist)}.`} ${pr.voted} of ${pr.total} Traitors have voted.</p><ul class="turret-list">${perTraitor}</ul>`;
         acts = t.chooser ? "" : `<button class="btn small" type="button" data-turret="close-vote" ${pr.voted ? "" : "disabled"}>Close the Traitors' vote</button>`;
       } else if (t.phase === "tie"){
         body = `<p style="margin:0">The Traitors are tied between ${namesList(t.tie)}. You decide who is murdered.</p>`;
         acts = t.tie.map(id => `<button class="btn small danger" type="button" data-victim="${escapeHtml(id)}">Murder ${escapeHtml(nameOf(id))}</button>`).join("");
+      } else if (t.phase === "chosen" && t.refused){
+        body = `<div class="verdict">${escapeHtml(nameOf(t.declined))} turned down the offer.</div><p class="muted" style="margin:0">Nobody joins the Traitors and nobody is murdered tonight. Everyone will be revealed safe at breakfast.</p>`;
+        acts = `<button class="btn solid" type="button" data-turret="start-murder">Start breakfast</button>`;
       } else if (t.phase === "chosen" && t.failed){
         body = `<div class="verdict">The Traitors didn't complete their task.</div><p class="muted" style="margin:0">Nobody will be murdered. ${screenOn() ? "The community screen" : "Everyone's phones"} will still announce a murder in plain sight at breakfast.</p>`;
         acts = `<button class="btn solid" type="button" data-turret="start-murder">Start breakfast</button>`;
@@ -4176,14 +4430,26 @@ function renderTurret(force){
         body = `<p style="margin:0">${escapeHtml(nameOf(t.chooser))} chose <b>${escapeHtml(nameOf(t.victim))}</b>, but this is a small party Betrayal: <b>nobody will be murdered</b>. Both Traitors have been warned that if one of them is banished next, the other gains a major advantage.</p>`;
         acts = `<button class="btn solid" type="button" data-turret="start-murder">Start breakfast</button>`;
       } else if (t.phase === "chosen"){
-        body = `${t.mode === "betrayal" ? `<p style="margin:0">Betrayal: both Traitors are warned on their phones after their picks. If one is banished next, the other secretly gets Immunity.</p>` : ""}${t.randomPick ? `<p style="margin:0">The revote tied again between ${namesList(t.tie)}, so the victim was chosen at random.</p>` : ""}${t.chooser && !t.onlyOne ? `<p style="margin:0">${escapeHtml(nameOf(t.chooser))} made the choice.</p>` : t.onlyOne ? `<p style="margin:0">Only one player made the shortlist.</p>` : ""}<div class="verdict role-traitor">${t.mode === "dmurder" && (t.victims || []).length > 1 ? `${t.victims.map(id => escapeHtml(nameOf(id))).join(" and ")} have been selected for murder.` : `${escapeHtml(nameOf(t.victim))} has been selected for ${t.mode === "recruit" ? "recruitment" : "murder"}.`}</div><p class="muted" style="margin:0">${t.mode === "recruit" ? "Only you and the Traitors can see this. Start breakfast when everyone is gathered. Nobody dies, and the new Traitor is told at the end of breakfast." : "Only you and the Traitors can see this. Start the murder when everyone is gathered for breakfast."}</p>${t.mode !== "recruit" && hasShield(t.victim) ? `<p class="shield-note" style="margin:0">${escapeHtml(nameOf(t.victim))} holds a shield. Nobody will be murdered tonight. The screen won't say why, and only ${escapeHtml(nameOf(t.victim))} will be told.</p>` : ""}`;
+        body = `${t.mode === "betrayal" ? `<p style="margin:0">Betrayal: both Traitors are warned on their phones after their picks. If one is banished next, the other secretly gets Immunity.</p>` : ""}${t.randomPick ? `<p style="margin:0">The revote tied again between ${namesList(t.tie)}, so the victim was chosen at random.</p>` : ""}${t.chooser && !t.onlyOne ? `<p style="margin:0">${escapeHtml(nameOf(t.chooser))} made the choice.</p>` : t.onlyOne ? `<p style="margin:0">Only one player made the shortlist.</p>` : ""}${t.mode === "recruit" && t.optional && t.accepted ? `<div class="verdict">${escapeHtml(nameOf(t.victim))} accepted the offer.</div>` : ""}<div class="verdict role-traitor">${t.mode === "dmurder" && (t.victims || []).length > 1 ? `${t.victims.map(id => escapeHtml(nameOf(id))).join(" and ")} have been selected for murder.` : `${escapeHtml(nameOf(t.victim))} has been selected for ${t.mode === "recruit" ? "recruitment" : "murder"}${t.murder ? `, and ${escapeHtml(nameOf(t.murder))} for murder` : ""}.`}</div><p class="muted" style="margin:0">${t.murder ? `Only you and the Traitor can see this. Start the murder when everyone is gathered for breakfast. ${escapeHtml(nameOf(t.victim))} is told they've been recruited at the end of breakfast.` : t.mode === "recruit" ? "Only you and the Traitors can see this. Start breakfast when everyone is gathered. Nobody dies, and the new Traitor is told at the end of breakfast." : "Only you and the Traitors can see this. Start the murder when everyone is gathered for breakfast."}</p>${t.murder && hasShield(t.murder) ? `<p class="shield-note" style="margin:0">${escapeHtml(nameOf(t.murder))} holds a shield. Nobody will be murdered tonight, but the recruit still happens.</p>` : ""}${t.mode !== "recruit" && hasShield(t.victim) ? `<p class="shield-note" style="margin:0">${escapeHtml(nameOf(t.victim))} holds a shield. Nobody will be murdered tonight. The screen won't say why, and only ${escapeHtml(nameOf(t.victim))} will be told.</p>` : ""}`;
+        const cullOn = (() => { const n = noticeState(); return !!(n && n.active && n.kind === "cull"); })();
         acts = t.mode === "cull"
-          ? `<button class="btn solid danger" type="button" data-turret="cull-announce">Announce: a Traitor has turned on a Traitor</button>`
-          : `<button class="btn solid" type="button" data-turret="start-murder">${t.mode === "recruit" ? "Start breakfast" : "Start murder"}</button>`;
+          ? (cullOn
+            ? `<span class="muted">Everyone has been told: "A Traitor has turned on a Traitor". The murdered Traitor is revealed last at breakfast.</span><button class="btn solid" type="button" data-turret="cull-start">Start breakfast</button>`
+            : `<button class="btn solid danger" type="button" data-turret="cull-announce">Announce: a Traitor has turned on a Traitor</button>`)
+          : `<button class="btn solid" type="button" data-turret="start-murder">${t.mode === "recruit" && !t.murder ? "Start breakfast" : "Start murder"}</button>`;
       }
-      html = `<span class="kicker">${t.mode === "plain" ? "Murder in plain sight" : t.mode === "chain" ? "Safety Chain · The Turret" : t.mode === "betrayal" ? "Betrayal · The Turret" : t.mode === "dmurder" ? "Double murder · The Turret" : t.mode === "cull" ? "The cull · The Turret" : "The Turret"} · Night ${t.round}${t.mode === "recruit" ? " · Recruitment" : ""}</span><h3>${t.mode === "recruit" ? "The Traitors are recruiting" : "The Traitors are meeting"}</h3>${body}
+      html = `<span class="kicker">${t.mode === "plain" ? "Murder in plain sight" : t.mode === "chain" ? "Safety Chain · The Turret" : t.mode === "betrayal" ? "Betrayal · The Turret" : t.mode === "dmurder" ? "Double murder · The Turret" : t.mode === "cull" ? "The cull · The Turret" : "The Turret"} · Night ${t.round}${t.mode === "recruit" ? " · Recruitment" : ""}</span><h3>${t.mode === "recruit" ? (t.alsoMurder ? "The Traitor is recruiting and murdering" : "The Traitors are recruiting") : "The Traitors are meeting"}</h3>${body}${nightProgressHtml(t)}
         <div class="acts">${acts}<button class="link" type="button" data-turret="cancel">Cancel the Turret</button></div>`;
     }
+  } else if (player && gameState().started && murderActive() && ownRole() === "traitor" && (() => { const tv = myTurretView(); return tv && tv.round === m.round && tv.optional && (tv.accepted || tv.refused) && !store.get("traitors.offerNews." + (gameState().startedAt || 0) + "." + tv.round + "." + myId()); })()){
+    // The Traitors learn at the start of breakfast whether their offer was taken.
+    const tv = myTurretView(), who = escapeHtml(nameOf(tv.accepted ? tv.victim : tv.declined));
+    key = ["offernews", tv.round, msgOpen].join("|");
+    html = !msgOpen
+      ? `<span class="kicker">A secret message</span><h3>Shield your screen</h3><p class="muted" style="margin:0">Make sure nobody can see, then open it.</p><div class="acts"><button class="btn solid" type="button" data-act="reveal">Open</button></div>`
+      : tv.accepted
+      ? `<span class="kicker">Your offer</span><h3>${who} accepted</h3><p style="margin:0">They join the Traitors at the end of breakfast. Keep a straight face.</p><div class="acts"><button class="btn" type="button" data-turret="offer-news-ok">Close</button></div>`
+      : `<span class="kicker">Your offer</span><h3>${who} turned you down</h3><p style="margin:0">They stay Faithful, and nobody was murdered tonight. Keep a straight face.</p><div class="acts"><button class="btn" type="button" data-turret="offer-news-ok">Close</button></div>`;
   } else if (player && gameState().started && murderActive()){
     const savedMe = (() => { const p = myPowerView(); return !!(p && p.savedRound === m.round); })();
     const recruitedMe = ownRecruited() === m.round;
@@ -4213,8 +4479,10 @@ function renderTurret(force){
     } else if (o.phase === "accepted" || o.phase === "recruited"){
       html = `<span class="kicker">An offer in the night</span><h3>${o.phase === "accepted" ? "You've accepted" : "You've been recruited"}</h3><p style="margin:0">You'll become a Traitor at the end of breakfast. Keep a straight face until then.</p>`;
     } else if (o.phase === "declined"){
-      html = `<span class="kicker">An offer in the night</span><h3>You stayed Faithful</h3><p style="margin:0">The Traitors will murder someone tonight instead. Keep your answer to yourself.</p>`;
+      html = `<span class="kicker">An offer in the night</span><h3>You stayed Faithful</h3><p style="margin:0">Keep your answer to yourself.</p>`;
     }
+  } else if (player && gameState().started && ownRole() === "traitor" && myTurretView() && TWO_STEP_MODES.includes(myTurretView().mode) && myTurretView().phase !== "decide" && myTurretView().phase !== "offer"){
+    html = "";   // the two-step night panel handles this Traitor's jobs
   } else if (player && gameState().started && ownRole() === "traitor"){
     const tv = myTurretView();
     let waiting = false;   // once a Traitor has nothing left to do, their Turret panel goes away
@@ -4239,13 +4507,13 @@ function renderTurret(force){
           <div class="acts"><button class="btn solid" type="button" data-act="reveal">Open</button></div>`;
       } else if (tv.phase === "offer"){
         waiting = true;
-        html = `<span class="kicker">The Turret · Night ${tv.round}</span><h3>The offer has been made</h3><p style="margin:0"><b>${escapeHtml(nameOf(tv.victim))}</b> is deciding whether to join you. If they refuse, you'll murder someone instead.</p>`;
+        html = `<span class="kicker">The Turret · Night ${tv.round}</span><h3>The offer has been made</h3><p style="margin:0"><b>${escapeHtml(nameOf(tv.victim))}</b> is deciding whether to join you. If they refuse, there's no murder tonight.</p>`;
       } else if (tv.phase === "decide"){
         const mineDecide = mine && mine.decide;
         if (mineDecide) waiting = true;
         html = mineDecide
-          ? `<span class="kicker">The Turret · Night ${tv.round}</span><h3>You chose to ${mineDecide === "recruit" ? "recruit" : "murder"}</h3><p style="margin:0">Waiting for your fellow Traitor (${(tv.progress || {}).decided || 0} of ${(tv.progress || {}).total || 2}). If you disagree, the host decides.</p>`
-          : `<span class="kicker">The Turret · Night ${tv.round}</span><h3>Murder or recruit?</h3><p style="margin:0">There are only two of you. Tonight you may recruit a Faithful to join you instead of murdering. A recruit can say no.</p>
+          ? `<span class="kicker">The Turret · Night ${tv.round}</span><h3>You chose to ${mineDecide === "recruit" ? "recruit" : "murder"}</h3><p style="margin:0">Waiting for your fellow Traitor (${(tv.progress || {}).decided || 0} of ${(tv.progress || {}).total || 2}). You'll only recruit if you both choose Recruit.</p>`
+          : `<span class="kicker">The Turret · Night ${tv.round}</span><h3>Murder or recruit?</h3><p style="margin:0">There are only two of you. Tonight you may recruit a Faithful to join you instead of murdering, but only if you both choose Recruit. If either of you chooses Murder, you murder. Be warned: the Faithful you pick can reject your offer, and if they do, nobody is murdered tonight.</p>
             <div class="acts"><button class="btn danger" type="button" data-turret="pick-murder" ${turretSaving ? "disabled" : ""}>Murder</button><button class="btn solid" type="button" data-turret="pick-recruit" ${turretSaving ? "disabled" : ""}>Recruit</button></div>`;
       } else if (tv.mode === "plain" && tv.phase === "task"){
         html = `<span class="kicker">Murder in plain sight</span><h3>Your task</h3>
@@ -4377,6 +4645,7 @@ $("turretStage").addEventListener("click", e => {
   else if (a === "close-vote" && t) closeTurretVote(t).catch(()=> toast("That didn't save. Try again."));
   else if (a === "start-murder") startMurder();
   else if (a === "cull-announce") putNotice({ active: true, kind: "cull", at: Date.now() }).catch(()=> toast("That didn't save. Try again."));
+  else if (a === "cull-start"){ const n = noticeState(); (async () => { try { if (n && n.active) await putNotice({ ...n, active: false, closedAt: Date.now() }); await startMurder(); } catch(_){ toast("That didn't save. Try again."); } })(); }
   else if (a === "decide-murder" && t) decideMode(t, "murder").catch(()=> toast("That didn't save. Try again."));
   else if (a === "decide-recruit" && t) decideMode(t, "recruit").catch(()=> toast("That didn't save. Try again."));
   else if (a === "offer-accept" && t) resolveOffer(t, true).catch(()=> toast("That didn't save. Try again."));
@@ -4385,11 +4654,14 @@ $("turretStage").addEventListener("click", e => {
   else if (a === "pick-recruit") submitDecide("recruit");
   else if (a === "offer-yes") answerOffer(true);
   else if (a === "offer-no") answerOffer(false);
+  else if (a === "plain-start-random"){ startPlainSight(0, Math.floor(Math.random() * PLAIN_TASKS.length)); }
   else if (a === "plain-start" && plainTask != null){ startPlainSight(0, plainTask).then(() => { plainTask = null; }); }
   else if (a === "plain-cancel"){ plainSetup = false; renderWall(); }
   else if (a === "plain-confirm" && plainSel) resolvePlain(plainSel);
   else if (a === "plain-fail") resolvePlain(null);
+  else if (a === "tie-random" && t && t.phase === "tie" && (t.tie || []).length) pickVictim(t.tie[Math.floor(Math.random() * t.tie.length)]);
   else if (a === "end-murder") endMurder();
+  else if (a === "offer-news-ok"){ const tv = myTurretView(); if (tv) store.set("traitors.offerNews." + (gameState().startedAt || 0) + "." + tv.round + "." + myId(), "1"); msgOpen = false; renderWall(); }
   else if (a === "cancel") cancelTurret();
 });
 
@@ -4527,7 +4799,22 @@ function renderPowers(force){
   const key = JSON.stringify([living, P, ghostModeOn(), ghostMeta(), ghostIds(), smallParty(), betrayalState(), rvoteState(), rvoteLive() ? rvoteTally().inCount : null]);
   if (key === powersKey && !force) return;
   powersKey = key;
-  const holders = living.filter(hasShield);
+  const holders = living.filter(hasShield), bl = blindHost();
+  if (bl){
+    // Blind host: you can hand out powers won in the open, but not see who holds what.
+    stage.innerHTML = `<span class="kicker">Powers</span><h3>The shield</h3>
+      <p style="margin:0;max-width:60ch;margin-inline:auto">You're playing blind, so you can't see who holds a shield, the Dagger or Immunity. Tap a player to give them a shield they've won.</p>
+      <div class="choices">${living.map(id => `<button class="choice" type="button" data-blindgive="shield" data-id="${escapeHtml(id)}">${portraitThumb(id)}<span>${escapeHtml(nameOf(id))}</span></button>`).join("")}</div>
+      ${smallParty() ? "" : `<h3 style="margin-top:12px">The Dagger</h3><p style="margin:0;max-width:60ch;margin-inline:auto">Tap a player to give them the Dagger. Only one player can hold it, so anyone else's is taken away.</p>
+      <div class="choices">${living.map(id => `<button class="choice" type="button" data-blindgive="dagger" data-id="${escapeHtml(id)}">${portraitThumb(id)}<span>${escapeHtml(nameOf(id))}</span></button>`).join("")}</div>`}
+      ${gameState().started ? `<h3 style="margin-top:12px" id="reviveSection">Revive</h3>
+      ${ghostMeta().reviveUsed ? `<p class="muted" style="margin:0">Used: ${escapeHtml(nameOf(ghostMeta().revived))} came back.</p>`
+        : rvoteLive() ? `<p style="margin:0">The revive vote is open: ${rvoteTally().inCount} of ${(rvoteState().candidates || []).length} votes are in.</p><div class="acts"><button class="btn small solid" type="button" data-powers="rvote-close">Close the vote and revive</button></div>`
+        : reviveIds().length ? `<p class="muted" style="margin:0">The eliminated players who can come back vote on their phones for who returns.</p><div class="acts">${reviveIds().length === 1 ? `<button class="btn small solid" type="button" data-powers="rvote-one">Revive the one eligible player</button>` : `<button class="btn small solid" type="button" data-powers="rvote-start">Start the revive vote</button>`}</div>`
+        : `<p class="muted" style="margin:0">Nobody can be revived right now.</p>`}` : ""}
+      <div class="acts"><button class="btn small" type="button" data-powers="close">Done</button></div>`;
+    return;
+  }
   stage.innerHTML = `<span class="kicker">Powers</span><h3>The shield</h3>
     <p style="margin:0;max-width:60ch;margin-inline:auto">A shielded player can't be murdered. If the Traitors pick them, nobody dies that night. Only the holder is told they have it, and it lasts until the end of the next breakfast.</p>
     <p class="muted" style="margin:0">${holders.length ? `Shielded now: ${namesList(holders)}.` : "Nobody holds a shield."} Tap a player to give or take away a shield.</p>
@@ -4538,7 +4825,7 @@ function renderPowers(force){
     <div class="choices">${living.map(id => `<button class="choice" type="button" data-dagger="${escapeHtml(id)}" aria-pressed="${hasDagger(id)}">${portraitThumb(id)}<span>${escapeHtml(nameOf(id))}${hasDagger(id) ? " · dagger" : ""}</span></button>`).join("")}</div>`}
     ${betrayalPanelHtml()}
     ${gameState().started ? `<h3 style="margin-top:12px" id="reviveSection">Revive</h3>
-    <p style="margin:0;max-width:60ch;margin-inline:auto">Bring one eliminated player back into the game. The eliminated players vote on their phones for who returns (not for themselves); a tie is settled at random. The one who returns has a 1 in 6 chance of coming back as a Traitor. If no Traitors are left, they always return as a Traitor; if 2 Traitors are still in the game, they always return Faithful. Only you and they learn which. Once per game.</p>
+    <p style="margin:0;max-width:60ch;margin-inline:auto">Bring one eliminated player back into the game. The eliminated players vote on their phones for who returns (not for themselves); a tie is settled at random. ${microParty() ? "In a 5–6 player game the one who returns has a 1 in 3 chance of coming back as a Traitor. If no Traitors are left, they always return as a Traitor; if 2 Traitors are still in the game, they always return Faithful." : "The one who returns has a 1 in 6 chance of coming back as a Traitor. If no Traitors are left, they always return as a Traitor; if 2 Traitors are still in the game, they always return Faithful."} Only you and they learn which. Once per game.</p>
     ${ghostMeta().reviveUsed
       ? `<p class="muted" style="margin:0">Used: ${escapeHtml(nameOf(ghostMeta().revived))} came back as ${ghostMeta().revivedAs === "traitor" ? "a Traitor" : "Faithful"}.</p>`
       : rvoteLive()
@@ -4559,6 +4846,15 @@ $("powersStage").addEventListener("click", async e => {
   if (e.target.closest("[data-powers='rvote-start']")){ await startReviveVote(); renderPowers(true); return; }
   if (e.target.closest("[data-powers='rvote-close']")){ await closeReviveVote(); renderPowers(true); return; }
   if (e.target.closest("[data-powers='rvote-one']")){ const ids = reviveIds(); if (ids.length === 1){ await putRvote({ game: svGame(), round: Date.now(), open: false, candidates: ids, winner: ids[0], counts: {}, closedAt: Date.now(), solo: true }); await revivePlayer(ids[0]); } renderPowers(true); return; }
+  const bg = e.target.closest("[data-blindgive]");
+  if (bg && blindHost()){
+    const id = bg.dataset.id, P = powersMap(), cur = P[id] || {};
+    try {
+      if (bg.dataset.blindgive === "shield"){ if (!cur.shield) await setPower(id, { ...cur, shield: true, grantedAt: Date.now(), expired: false }); toast(nameOf(id) + " has been given a shield"); }
+      else { await Promise.all(Object.keys(P).filter(x => x !== id && P[x].dagger).map(x => setPower(x, { ...P[x], dagger: false }))); if (!cur.dagger) await setPower(id, { ...cur, dagger: true, daggerSeen: 0 }); toast(nameOf(id) + " has been given the Dagger"); }
+    } catch(_){ toast("That didn't save. Try again."); }
+    renderPowers(true); return;
+  }
   const dg = e.target.closest("[data-dagger]");
   if (dg){
     const id = dg.dataset.dagger, P = powersMap(), cur = P[id] || {};
@@ -4731,7 +5027,7 @@ function renderFire(force){
   if (wasHidden) applyScreenLayout();
   const mine = myFireChoice();
   const inGame = f.players.includes(myId());
-  const choicesLive = host ? fireChoices(f) : {};
+  const choicesLive = host && !blindHost() ? fireChoices(f) : {};
   const key = JSON.stringify([f.round, f.phase, f.decided, f.outcome, host, player, screen, mine, fireSaving, inGame, choicesLive, ownRole(),
     f.current, f.tappedAt, f.shownAt, f.done, f.winner, f.awardMode, f.awardShown, (f.awardsRevealed || []).length, f.awardsBoard, isTrial() ? (trialFpicks[TRIAL_ME] || {}).revealRole : null, host ? gameSaved() + ":" + savingGame : null]);
   if (key === fireKey && !force) return;
@@ -4921,8 +5217,8 @@ async function chainToTraitors(){
   const R = roleMap();
   const shortlist = c.remaining.filter(id => R[id] === "faithful");
   const traitors = livingIds().filter(id => R[id] === "traitor");
-  if (!traitors.length){ toast("There are no Traitors left in the game"); return; }
-  if (!shortlist.length){ toast("Every unsafe player is a Traitor, so nobody can be murdered"); return; }
+  if (!traitors.length){ blindToast("There are no Traitors left in the game", "The Turret can't be used right now"); return; }
+  if (!shortlist.length){ blindToast("Every unsafe player is a Traitor, so nobody can be murdered", "The Traitors can't murder anyone tonight"); return; }
   trialPicks = {};
   const now = Date.now();
   try {
@@ -4948,18 +5244,18 @@ function renderChain(force){
   let html = "", key = "";
 
   if (host && started && specialOpen && !chainSetup && !plainSetup && !turretOrMurderBusy() && !voteBusy()){
-    key = ["special", mipsUsed(), chainUsed(), smallParty(), betrayalUsed(), betrayalBlock(), dmUsed(), cullUsed(), livingIds().length].join("|");
+    key = ["special", blindHost(), mipsUsed(), chainUsed(), smallParty(), betrayalUsed(), betrayalBlock(), dmUsed(), cullUsed(), livingIds().length].join("|");
     html = `<span class="kicker">Special murders</span><h3>Choose a special murder</h3>
       <div class="special-grid">
         ${smallParty() ? "" : `<button class="special-opt" type="button" data-chain="pick-plain" ${mipsUsed() ? "disabled" : ""}>
           <b>Murder in plain sight</b><span>The Traitors must complete a secret task to murder. ${mipsUsed() ? "Already used this game." : "Once per game."}</span></button>`}
-        ${betrayalUsed() ? "" : `<button class="special-opt" type="button" data-chain="pick-betrayal" ${betrayalBlock() ? "disabled" : ""}>
+        ${betrayalUsed() || blindHost() ? "" : `<button class="special-opt" type="button" data-chain="pick-betrayal" ${betrayalBlock() ? "disabled" : ""}>
           <b>Betrayal</b><span>${betrayalBlock() || `The Turret runs as usual, but each Traitor gets a warning after their pick. If a Traitor is banished next, the other gains a secret advantage.${smallParty() ? " Small party: there is no murder." : ""}`} Once per game.</span></button>`}
         ${chainUsed() || smallParty() ? "" : `<button class="special-opt" type="button" data-chain="pick-chain">
           <b>Safety Chain</b><span>Players save each other one by one until ${chainLeft()} remain unsafe. The Traitors murder one of them. Once per game.</span></button>`}
-        ${dmUsed() || smallParty() ? "" : `<button class="special-opt" type="button" data-chain="pick-dmurder" ${livingIds().filter(id => roleMap()[id] === "faithful").length >= 2 ? "" : "disabled"}>
+        ${dmUsed() || smallParty() ? "" : `<button class="special-opt" type="button" data-chain="pick-dmurder" ${blindHost() || livingIds().filter(id => roleMap()[id] === "faithful").length >= 2 ? "" : "disabled"}>
           <b>Double murder</b><span>Two Faithful are murdered tonight, each from a different shortlist, and both are revealed at the same breakfast. Once per game.</span></button>`}
-        ${cullUsed() ? "" : `<button class="special-opt" type="button" data-chain="pick-cull" ${livingIds().filter(id => roleMap()[id] === "traitor").length >= 2 ? "" : "disabled"}>
+        ${cullUsed() || blindHost() ? "" : `<button class="special-opt" type="button" data-chain="pick-cull" ${livingIds().filter(id => roleMap()[id] === "traitor").length >= 2 ? "" : "disabled"}>
           <b>The cull</b><span>The Traitors must murder one of their own instead of a Faithful. Everyone is told "A Traitor has turned on a Traitor", and the victim is revealed last at breakfast, as a Traitor. Needs at least 2 Traitors. Once per game.</span></button>`}
       </div>
       <div class="acts"><button class="link" type="button" data-chain="special-close">Close</button></div>`;
@@ -5157,13 +5453,15 @@ let liveAnnounce = null, lastAnnounceAt = null;
 let liveNotice = null, lastNoticeAt = null, noticePick = null, noticeKey = "";
 const noticeState = () => isTrial() ? (trialGame.notice || null) : liveNotice;
 async function putNotice(n){
-  if (isTrial()){ trialGame.notice = n; saveTrial(); renderNotice(); return; }
+  if (isTrial()){ trialGame.notice = n; saveTrial(); renderNotice(); renderWall(); return; }
   await db.doc("game/notice").set(n);
 }
 function renderNotice(){
   const ov = $("noticeOverlay"), n = noticeState();
   const inCastle = role === "host" || role === "player" || role === "screen" || role === "trial";
-  const show = !!(n && n.active) && inCastle && gameState().started;
+  // The cull announcement shows on the screen and the players' phones, not on the host's.
+  const show = !!(n && n.active) && inCastle && gameState().started && !(n.kind === "cull" && isHostView() && !isScreenView())
+    && !(n.kind === "cull" && !isScreenView() && store.get("traitors.cullSeen." + n.at));
   ov.hidden = !show;
   if (!show){ noticePick = null; noticeKey = ""; return; }
   const host = isHostView();
@@ -5174,7 +5472,7 @@ function renderNotice(){
     const key = ["cull", host, n.at].join("|");
     if (key !== noticeKey){
       noticeKey = key;
-      $("noticeHost").innerHTML = host ? `<p class="muted" style="font-size:.9rem;margin-top:8px">Only you can see this. When everyone has taken it in, start breakfast. The murdered Traitor is revealed last, and everyone will see they were a Traitor.</p>
+      $("noticeHost").innerHTML = !host && isPlayerView() && !isScreenView() ? `<div class="acts"><button class="btn" type="button" data-notice="cull-close">Close</button></div>` : host ? `<p class="muted" style="font-size:.9rem;margin-top:8px">Only you can see this. When everyone has taken it in, start breakfast. The murdered Traitor is revealed last, and everyone will see they were a Traitor.</p>
         <div class="acts"><button class="btn solid" type="button" data-notice="cull-start">Start breakfast</button></div>` : "";
     }
     if (n.at !== lastNoticeAt){ lastNoticeAt = n.at; if (isPlayerView()) { try { navigator.vibrate && navigator.vibrate([200, 80, 200]); } catch(_){} } }
@@ -5185,14 +5483,14 @@ function renderNotice(){
   const toTraitor = n.to === "traitor";
   const pool = toTraitor ? livingIds().filter(id => (b.traitors || []).includes(id) && R[id] === "traitor")
                          : livingIds().filter(id => R[id] === "faithful");
-  const key = [host, noticePick, toTraitor, pool.join(",")].join("|");
+  const key = [host, blindHost(), noticePick, toTraitor, pool.join(",")].join("|");
   if (key !== noticeKey){
     noticeKey = key;
-    $("noticeHost").innerHTML = host ? `<p class="muted" style="font-size:.9rem;margin-top:8px">Only you can see this. ${toTraitor
+    $("noticeHost").innerHTML = host ? `<p class="muted" style="font-size:.9rem;margin-top:8px">${blindHost() ? "You're playing blind: the site gives Immunity to the right player in secret." : `Only you can see this. ${toTraitor
         ? "The Betrayal worked: a Traitor was banished. Give Immunity to the surviving Traitor."
-        : "The Betrayal failed: no Traitor was banished. Choose the Faithful who secretly receives Immunity."}</p>
-      <div class="choices">${pool.map(id => choiceBtn(id, noticePick ? [noticePick] : [], "data-noticepick")).join("")}</div>
-      <div class="acts"><button class="btn solid" type="button" data-notice="give" ${noticePick ? "" : "disabled"}>${noticePick ? `Give Immunity to ${escapeHtml(nameOf(noticePick))}` : toTraitor ? "Choose the Traitor" : "Choose a Faithful"}</button></div>` : "";
+        : "The Betrayal failed: no Traitor was banished. Choose the Faithful who secretly receives Immunity."}`}</p>
+      ${blindHost() ? `<div class="acts"><button class="btn solid" type="button" data-notice="give-random">Give Immunity in secret</button></div>` : `<div class="choices">${pool.map(id => choiceBtn(id, noticePick ? [noticePick] : [], "data-noticepick")).join("")}</div>
+      <div class="acts"><button class="btn solid" type="button" data-notice="give" ${noticePick ? "" : "disabled"}>${noticePick ? `Give Immunity to ${escapeHtml(nameOf(noticePick))}` : toTraitor ? "Choose the Traitor" : "Choose a Faithful"}</button></div>`}` : "";
   }
   if (n.at !== lastNoticeAt){
     lastNoticeAt = n.at;
@@ -5202,12 +5500,21 @@ function renderNotice(){
 $("noticeOverlay").addEventListener("click", async e => {
   const pick = e.target.closest("[data-noticepick]");
   if (pick){ noticePick = pick.dataset.noticepick; renderNotice(); return; }
+  if (e.target.closest('[data-notice="cull-close"]')){
+    const n = noticeState(); if (n) store.set("traitors.cullSeen." + n.at, "1");
+    renderNotice(); return;
+  }
   if (e.target.closest('[data-notice="cull-start"]') && isHostView()){
     const n = noticeState(); if (!n || !n.active) return;
     try { await putNotice({ ...n, active: false, closedAt: Date.now() }); await startMurder(); } catch(_){ toast("That didn't save. Try again."); }
     return;
   }
-  if (!e.target.closest('[data-notice="give"]') || !noticePick || !isHostView()) return;
+  if (e.target.closest('[data-notice="give-random"]') && isHostView()){
+    const n0 = noticeState(), R = roleMap(), b = betrayalState() || {};
+    const pool = n0 && n0.to === "traitor" ? livingIds().filter(id => (b.traitors || []).includes(id) && R[id] === "traitor") : livingIds().filter(id => R[id] === "faithful");
+    if (pool.length) noticePick = pool[Math.floor(Math.random() * pool.length)];
+  } else if (!e.target.closest('[data-notice="give"]')) return;
+  if (!noticePick || !isHostView()) return;
   const n = noticeState(), id = noticePick; if (!n || !n.active) return;
   try {
     const P = powersMap();
@@ -5217,7 +5524,7 @@ $("noticeOverlay").addEventListener("click", async e => {
     await setPower(id, { ...(P[id] || {}), immunity: true, immunityAt: now, ...(toTraitor ? {} : { fromFailedBetrayal: true, shield: true, grantedAt: now, betrayalShield: true }) });
     await putBetrayal({ ...(betrayalState() || {}), ...(toTraitor ? { granted: id } : { faithfulImmunity: id }) });
     await putNotice({ ...n, active: false, closedAt: Date.now() });
-    noticePick = null; renderWall(); toast(nameOf(id) + " secretly holds Immunity");
+    noticePick = null; renderWall(); blindToast(nameOf(id) + " secretly holds Immunity", "Immunity has been given in secret");
   } catch(_){ toast("That didn't save. Try again."); }
 });
 
@@ -5257,7 +5564,8 @@ let partySetting = null;
 const smallParty = () => isTrial()
   ? !!(gameState().started ? trialGame.smallParty : trialGame.partySetting && allPlayers().length <= SMALL_PARTY_MAX)
   : !!(game.started ? game.smallParty : partySetting && partySetting.on && allPlayers().length <= SMALL_PARTY_MAX);
-const chainLeft = () => smallParty() ? 3 : 6;
+const chainLeft = () => smallParty() ? 3 : livingIds().length <= 10 ? 4 : 6;
+const blindChosen = () => isTrial() ? !!trialGame.blindSetting : !!(blindSetting && blindSetting.on);
 async function setPartySetting(on){
   if (isTrial()){ trialGame.partySetting = on; saveTrial(); renderWall(); return; }
   await db.doc("settings/party").set({ on });
@@ -5373,7 +5681,7 @@ async function revivePlayer(id){
   // No Traitors left: the revived player always returns as a Traitor.
   // 2 or more Traitors still in: they always return Faithful. Otherwise, a 1 in 6 chance.
   const R0 = roleMap(), traitorsIn = livingIds().filter(x => R0[x] === "traitor").length;
-  const newRole = traitorsIn === 0 ? "traitor" : traitorsIn >= 2 ? "faithful" : Math.floor(Math.random() * 6) === 0 ? "traitor" : "faithful";
+  const newRole = traitorsIn === 0 ? "traitor" : traitorsIn >= 2 ? "faithful" : Math.floor(Math.random() * (microParty() ? 3 : 6)) === 0 ? "traitor" : "faithful";
   const round = Date.now();
   try {
     await setGhostMeta({ reviveUsed: true, revived: id, revivedAs: newRole });
@@ -5393,7 +5701,7 @@ async function revivePlayer(id){
                            : { role:"faithful", ...(k === id ? { revivedRound: round } : {}) })));
       await db.doc("status/"+id).delete();
     }
-    toast(nameOf(id) + " has been revived as " + (newRole === "traitor" ? "a Traitor" : "Faithful"));
+    blindToast(nameOf(id) + " has been revived as " + (newRole === "traitor" ? "a Traitor" : "Faithful"), nameOf(id) + " has been revived");
   } catch(_){ toast("The revive didn't save. Try again."); }
 }
 
@@ -5600,7 +5908,7 @@ async function recordVoteStats(v, outcome){
   const R = roleMap();
   const votes = {}, weights = {};
   (v.revealed || []).forEach(r => { if (r.voter !== GHOSTS_ID){ votes[r.voter] = r.target || null; if (r.weight != null && r.weight !== 1) weights[r.voter] = r.weight; } });
-  await logEvent({ type:"vote", round: v.round, revote: !!v.isRevote, endgame: !!v.endgame, votes, weights, ghost: (v.revealed || []).find(r => r.voter === GHOSTS_ID)?.target || null, outcome: outcome || null });
+  await logEvent({ type:"vote", round: v.round, revote: !!v.isRevote, endgame: !!v.endgame, double: !!v.double, votes, weights, ghost: (v.revealed || []).find(r => r.voter === GHOSTS_ID)?.target || null, outcome: outcome || null });
   await bumpStats(s => {
     s.inVote = s.inVote || {};
     (v.voters || []).forEach(id => add(s.inVote, id));
@@ -5624,8 +5932,227 @@ async function recordShieldVote(sv, r){
     s.svDone = (s.svDone || []).concat([key]);
     s.svGot = s.svGot || {}; s.svPicked = s.svPicked || {};
     Object.keys(r.counts || {}).forEach(id => add(s.svGot, id, r.counts[id]));
-    Object.keys(r.valid || {}).forEach(voter => { if (r.valid[voter] === r.winner) add(s.svPicked, voter); });
+    Object.keys(r.valid || {}).forEach(voter => { const v = r.valid[voter]; if (Array.isArray(v) ? v.includes(r.winner) : v === r.winner) add(s.svPicked, voter); });
   });
+}
+// The suspicion poll: only Faithful answers count. Feeds the Prime Suspect and Sixth Sense awards.
+async function recordPoll(sv){
+  const key = sv.game + ":" + sv.round;
+  if ((statsNow().pollDone || []).includes(key)) return;
+  const R = roleMap(), V = svotesMap();
+  await bumpStats(s => {
+    s.pollDone = (s.pollDone || []).concat([key]);
+    s.suspected = s.suspected || {}; s.sixth = s.sixth || {}; s.pollCast = s.pollCast || {};
+    (sv.voters || []).forEach(id => {
+      const v = V[id];
+      if (!v || v.round !== sv.round || v.game !== sv.game || R[id] !== "faithful") return;
+      (v.poll || []).forEach(x => { if (x === id) return; add(s.suspected, x); add(s.pollCast, id); if (R[x] === "traitor") add(s.sixth, id); });
+    });
+  });
+}
+/* ----- the two-step night on each phone ----- */
+function seededRandom(seed){ let h = 2166136261; for (const ch of String(seed)) h = Math.imul(h ^ ch.charCodeAt(0), 16777619); return () => { h += 0x6D2B79F5; let t = h; t = Math.imul(t ^ t >>> 15, t | 1); t ^= t + Math.imul(t ^ t >>> 7, t | 61); return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+// A player's own random list for step 2: drawn from everyone else still in, a name can come up twice.
+function nightRandomList(sv, me, n){
+  const pool = livingIds().filter(id => id !== me); if (!pool.length) return [];
+  const r = seededRandom(sv.game + ":" + sv.round + ":" + me);
+  return Array.from({ length: n }, () => pool[Math.floor(r() * pool.length)]);
+}
+const nightSv = () => { const sv = svoteState(); return sv && sv.open && sv.twoStep && sv.game === svGame() && gameState().started && !murderActive() ? sv : null; };
+const mySvFor = sv => { const v = mySvoteView(); return v && v.round === sv.round && v.game === sv.game ? v : null; };
+// What this phone does tonight. Only a Traitor's own phone knows their real jobs.
+function nightJobs(sv){
+  const me = myId(), traitor = ownRole() === "traitor", tv = traitor ? myTurretView() : null;
+  const t = tv && tv.round === sv.round && tv.phase !== "closed" ? tv : null;
+  const mine = t ? myPickView() : null, pk = t && pickFor(t, mine) ? mine : null;
+  const shortlister = !!(t && (t.shortlisters || []).includes(me) && !["chain", "cull", "plain"].includes(t.mode));
+  const chooser = !!(t && t.chooser === me && t.mode !== "cull" && t.mode !== "plain");
+  const cull = !!(t && t.mode === "cull");
+  return { t, pk, shortlister, chooser, cull, traitor };
+}
+function renderNight(force){
+  const stage = $("nightStage"); if (!stage) return;
+  const sv = nightSv(), me = myId();
+  let html = "", key = "";
+  if (sv && isPlayerView() && !isScreenView() && (sv.voters || []).includes(me) && livingIds().includes(me) && !allStatus()[me]){
+    const J = nightJobs(sv), shape = sv.shape || { P: 3, L: 6, groups: 1, pick: 1 }, msv = mySvFor(sv);
+    const words = ["one", "one", "two", "three", "four", "five", "six"];
+    // The recruit-or-murder question is its own panel; the two steps wait for it.
+    if (J.t && (J.t.phase === "decide")){ stage.hidden = true; nightKey = ""; return; }
+    // The last Traitor must recruit: a message they open first, then the recruitment.
+    const lone = J.t && J.t.mode === "recruit" && (J.t.traitors || []).length === 1;
+    const loneKey = lone ? "traitors.loneRecruit." + sv.game + "." + sv.round + "." + me : null;
+    if (lone && !store.get(loneKey)){
+      const open = stage.dataset.loneOpen === loneKey;
+      key = ["lone", loneKey, open].join("|");
+      html = open
+        ? `<span class="kicker">A secret message</span><h3>${J.t.alsoMurder ? "You must recruit and murder tonight" : "You must recruit tonight"}</h3><p class="q" style="color:var(--parchment)">${J.t.alsoMurder ? "You're the last Traitor left. Tonight you recruit a Faithful to join you, and they can't refuse. Then you choose who is murdered. Your recruit has no say in it. Shortlist first, then make both choices." : "You're the last Traitor left. Tonight you won't murder: you must recruit a Faithful to join you, and they can't refuse. Pick who could join you, then choose your recruit."}</p><div class="acts"><button class="btn solid" type="button" data-night="lone-go">Start the recruitment</button></div>`
+        : `<span class="kicker">A secret message</span><h3>Shield your screen</h3><p class="q">Make sure nobody can see, then open it.</p><div class="acts"><button class="btn solid" type="button" data-night="lone-open">Open</button></div>`;
+      stage.hidden = false;
+      if (key !== nightKey || force){ nightKey = key; stage.innerHTML = html; }
+      stage.dataset.kind = "";
+      return;
+    }
+    const step1Done = J.shortlister
+      ? !!(J.pk && (J.pk.noms || []).length) || (J.t && !["nominate", "decide"].includes(J.t.phase))
+      : !!(msv && (msv.targets || []).length);
+    const target = J.t && J.t.mode === "recruit" ? "recruited" : "murdered";
+    let step = 1, html2 = "", q = "", list = [], groups = null, kind = "", count = shape.P, waitShort = false;
+    if (!step1Done){
+      kind = J.shortlister ? "noms" : "shield";
+      const grid = sv.candidates ? sv.candidates.filter(id => id !== me) : livingIds().filter(id => id !== me);
+      list = grid;
+      q = J.shortlister ? `Shortlist Faithful for tonight's ${J.t.mode === "recruit" ? (J.t.alsoMurder ? "recruitment and murder" : "recruitment") : "murder"}.${ownTraitorIds().length ? " Fellow Traitors can't be picked." : ""}`
+        : J.cull ? "Tonight is the cull: you must murder one of your own, and no shield can save them. You'll choose in step 2. This step is cover and doesn't count. Pick any."
+        : J.traitor ? "This one is cover and doesn't count. Pick any."
+        : "Who should be protected tonight? Your votes go to the shield.";
+    } else {
+      step = 2; count = shape.pick;
+      const step2Done = J.chooser
+        ? !!(J.pk && (J.t.mode === "dmurder" ? (J.pk.dvotes || []).length >= 2 : J.pk.vote && (!J.t.alsoMurder || J.pk.mvote))) || (J.t && ["chosen", "tie", "offer", "closed"].includes(J.t.phase))
+        : J.cull
+        ? !!(J.pk && J.pk.vote && (J.pk.attempt || 1) === (J.t.attempt || 1)) || (J.t && J.t.phase !== "vote")
+        : !!(msv && (msv.poll || []).length);
+      if (step2Done) step = 3;
+      else if (J.chooser){
+        kind = "choose";
+        if (J.t.phase === "nominate"){ waitShort = true; q = "Waiting for the shortlist…"; }
+        else if (J.t.alsoMurder && J.pk && J.pk.vote){
+          // Second choice of a recruit-and-murder night: the murder, from the rest of the shortlist.
+          kind = "choose2";
+          const rest = murderOptions(J.t, J.pk.vote), entries = (J.t.entries || []).filter(id => rest.includes(id)), base = entries.length ? entries : rest;
+          for (let i = 0; i < Math.max(shape.L - 1, base.length); i++) if (base.length) list.push(base[i % base.length]);
+          q = `<b>${escapeHtml(nameOf(J.pk.vote))}</b> will join you. Now choose who will be murdered tonight.`;
+        }
+        else if (J.t.mode === "dmurder"){
+          const lists = J.t.lists || {}; groups = Object.keys(lists).slice(0, 2).map(o => lists[o]);
+          q = "The shortlists. Choose one from each to be murdered tonight.";
+        } else {
+          const base = J.t.entries || J.t.shortlist || [];
+          for (let i = 0; i < Math.max(shape.L, base.length); i++) if (base.length) list.push(base[i % base.length]);
+          q = J.t.alsoMurder ? "The shortlist. First, choose who will be recruited tonight. Next you'll choose the murder." : `The shortlist. Choose who will be ${target} tonight.`;
+        }
+      } else if (J.cull){
+        kind = "cull";
+        const base = (J.t.shortlist || []).filter(id => id !== me);
+        for (let i = 0; i < shape.L && base.length; i++) list.push(base[i % base.length]);
+        q = ((J.t.attempt || 1) > 1 ? "It's a tie, so vote again. " : "") + "The cull: which Traitor must go? You can't choose yourself. No shield can save them, and at breakfast everyone will learn they were a Traitor.";
+      } else {
+        kind = "poll";
+        const all = nightRandomList(sv, me, shape.L);
+        if (shape.groups === 2){ const h = shape.L / 2; groups = [all.slice(0, h), all.slice(h)]; } else list = all;
+        q = J.traitor ? `This one is cover and doesn't count. Pick any ${shape.pick === 2 ? "two, one from each group" : "one"}.`
+          : shape.pick === 2 ? "Which two are most likely Traitors? One from each group." : "Which of these is most likely a Traitor?";
+      }
+    }
+    const selKey = [sv.round, step, kind, J.t ? J.t.phase + (J.t.attempt || 1) : ""].join("|");
+    if (selKey !== nightSelKey){ nightSelKey = selKey; nightSel = []; }
+    key = ["n", selKey, JSON.stringify(nightSel), nightSaving, waitShort, JSON.stringify(list), JSON.stringify(groups), J.t && J.t.task].join("|");
+    const head = `<span class="kicker">The Turret is open</span><div class="steps"><i class="on"></i><i class="${step >= 2 ? "on" : ""}"></i></div>`;
+    const btn = (val, id, extra) => `<button class="choice" type="button" data-nsel="${escapeHtml(val)}" aria-pressed="${nightSel.includes(val)}" ${extra || ""}>${portraitThumb(id)}<span>${escapeHtml(nameOf(id))}</span></button>`;
+    if (step === 3){
+      // Murder in plain sight: the Traitors' task sits in the same small line everyone else reads.
+      const task = J.t && J.t.mode === "plain" && J.t.task && !J.t.failed ? J.t.task : null;
+      const cullNote = J.cull ? "The cull is decided. Before breakfast everyone hears \u201cA Traitor has turned on a Traitor\u201d. Keep a straight face." : null;
+      const both = J.t && J.t.alsoMurder && J.pk && J.pk.vote && J.pk.mvote ? `Your recruit: <b>${escapeHtml(nameOf(J.pk.vote))}</b>. Tonight's murder: <b>${escapeHtml(nameOf(J.pk.mvote))}</b>. ${escapeHtml(nameOf(J.pk.vote))} is told after breakfast.` : null;
+      const selfReport = task && gameState().blindHost && J.t.phase === "task";
+      const reported = selfReport && J.pk && J.pk.plainReport;
+      html = `${head}<h3>${selfReport ? "Murder in plain sight" : "Waiting for the Turret to close"}</h3><p class="q">${both ? both : cullNote ? cullNote : task ? `Tonight is a murder in plain sight. Your task: <b>${escapeHtml(task)}</b> Complete it with your fellow Traitors without getting caught, then ${selfReport ? "report it here and choose your victim. The host is playing blind, so the first Traitor to report decides." : "tell the host privately and name your victim."}` : "Your choices are in."}</p>${selfReport && !reported
+        ? `<div class="choices">${(J.t.candidates || []).filter(id => livingIds().includes(id)).map(id => btn(id, id)).join("")}</div>
+          <div class="acts"><button class="btn solid danger" type="button" data-night="plain-done" ${nightSel.length && !nightSaving ? "" : "disabled"}>${nightSel.length ? `Task done: murder ${escapeHtml(nameOf(nightSel[0]))}` : "Choose your victim"}</button><button class="btn small" type="button" data-night="plain-fail" ${nightSaving ? "disabled" : ""}>We couldn't do it: no murder</button></div>`
+        : reported ? `<p class="muted" style="margin:0">Reported. The night closes in a moment.</p>` : ""}`;
+    } else {
+      const need = Math.min(count, groups ? groups.length : (kind === "noms" || kind === "shield" ? list.length : 1));
+      const title = `Step ${step} of 2 · Choose ${words[count] || count}`;
+      let body;
+      if (waitShort) body = `<div class="choices list1">${Array.from({ length: shape.L }, () => `<button class="choice ghost" type="button" disabled aria-hidden="true"><span class="ph"></span><span>…</span></button>`).join("")}</div>`;
+      else if (groups) body = groups.map((g, gi) => `<p class="grp">Group ${gi + 1}</p><div class="choices list1">${g.map((id, i) => btn(gi + "|" + i + "|" + id, id)).join("")}</div>`).join("");
+      else if (step === 1) body = `<div class="choices">${list.map(id => btn(id, id, J.shortlister && ownTraitorIds().includes(id) ? "data-nope" : "")).join("")}</div>`;
+      else body = `<div class="choices list1">${list.map((id, i) => btn(i + "|" + id, id)).join("")}</div>`;
+      const ready = !waitShort && nightSel.length === need;
+      html = `${head}<h3>${title}</h3><p class="q">${q}</p>${body}
+        <div class="acts"><button class="btn solid" type="button" data-night="submit" ${ready && !nightSaving ? "" : "disabled"}>${nightSaving ? "Sending…" : ready ? "Submit" : nightSel.length ? `Choose ${Math.max(1, need - nightSel.length)} more` : `Choose ${need}`}</button></div>`;
+    }
+    stage.dataset.kind = kind; stage.dataset.need = String(step === 1 ? count : count);
+  }
+  if (!html){ if (!stage.hidden){ stage.hidden = true; nightKey = ""; } return; }
+  stage.hidden = false;
+  if (key === nightKey && !force) return;
+  nightKey = key; stage.innerHTML = html;
+}
+// The host's view of the two steps: who has finished each, without giving anything away on the screen.
+function nightProgressHtml(t){
+  const sv = shieldVoteFor(t); if (!sv || !sv.twoStep || !t) return "";
+  const V = svotesMap(), P = picksMap(), ids = (sv.voters || []).filter(id => livingIds().includes(id));
+  const v = id => { const d = V[id]; return d && d.round === sv.round && d.game === sv.game ? d : null; };
+  const p = id => pickFor(t, P[id]) ? P[id] : null;
+  const real = id => (t.shortlisters || []).includes(id) && !["chain", "cull", "plain"].includes(t.mode);
+  const s1 = id => real(id) ? !!(p(id) && (p(id).noms || []).length) || !["nominate", "decide"].includes(t.phase) : !!(v(id) && (v(id).targets || []).length);
+  const s2 = id => t.chooser === id && t.mode !== "cull" && t.mode !== "plain" ? !!(p(id) && ((p(id).vote && (!t.alsoMurder || p(id).mvote)) || (p(id).dvotes || []).length >= 2)) || ["chosen", "tie", "offer"].includes(t.phase)
+    : t.mode === "cull" && (t.traitors || []).includes(id) ? !!(p(id) && p(id).vote && (p(id).attempt || 1) === (t.attempt || 1)) || t.phase !== "vote"
+    : !!(v(id) && (v(id).poll || []).length);
+  const a = ids.filter(s1).length, b = ids.filter(id => s1(id) && s2(id)).length;
+  return `<p class="muted" style="margin:0">Phones: step 1 done ${a} of ${ids.length} · step 2 done ${b} of ${ids.length}.</p>`;
+}
+// The other Traitors, as this Traitor's phone knows them.
+function ownTraitorIds(){ const tv = myTurretView(); return tv ? (tv.traitors || []).filter(id => id !== myId()) : []; }
+$("nightStage").addEventListener("click", e => {
+  const b = e.target.closest("[data-nsel]");
+  if (b && !b.hasAttribute("data-nope")){
+    const v = b.dataset.nsel, kind = $("nightStage").dataset.kind, sv = nightSv(); if (!sv) return;
+    const shape = sv.shape || {}, J = nightJobs(sv);
+    if (kind === "noms" || kind === "shield"){
+      const lim = shape.P || 1;
+      nightSel = nightSel.includes(v) ? nightSel.filter(x => x !== v) : nightSel.concat([v]).slice(-lim);
+    } else if (v.split("|").length === 3){
+      // Groups: one from each, and never the same person twice.
+      const [g, , id] = v.split("|");
+      if (nightSel.includes(v)) nightSel = nightSel.filter(x => x !== v);
+      else if (!nightSel.some(x => x.split("|")[0] !== g && x.split("|")[2] === id) || kind === "poll") nightSel = nightSel.filter(x => x.split("|")[0] !== g).concat([v]);
+    } else nightSel = [v];
+    renderNight(true); return;
+  }
+  if (e.target.closest("[data-night='submit']")) submitNight();
+  if (e.target.closest("[data-night='plain-done']") && nightSel.length) reportPlain(nightSel[0].split("|").pop());
+  if (e.target.closest("[data-night='plain-fail']")) reportPlain(null);
+  const sv0 = nightSv();
+  if (sv0 && e.target.closest("[data-night='lone-open']")){ $("nightStage").dataset.loneOpen = "traitors.loneRecruit." + sv0.game + "." + sv0.round + "." + myId(); renderNight(true); }
+  if (sv0 && e.target.closest("[data-night='lone-go']")){ store.set("traitors.loneRecruit." + sv0.game + "." + sv0.round + "." + myId(), "1"); renderNight(true); }
+});
+// Blind host: a Traitor reports the plain sight task (and names the victim) from their own phone.
+async function reportPlain(victim){
+  const sv = nightSv(); if (!sv || nightSaving) return;
+  const J = nightJobs(sv), t = J.t; if (!t) return;
+  const data = { ...(J.pk || {}), round: t.round, sub: t.sub || 0, plainReport: { victim: victim || null, at: Date.now() } };
+  if (isTrial()){ trialPicks[TRIAL_ME] = data; saveTrial(); renderWall(); return; }
+  nightSaving = true; renderNight(true);
+  try { await db.doc("tpicks/" + myId()).set(data); myPick = data; } catch(_){ toast("That didn't go through. Try again."); }
+  finally { nightSaving = false; renderNight(true); }
+}
+async function submitNight(){
+  const sv = nightSv(); if (!sv || nightSaving) return;
+  const kind = $("nightStage").dataset.kind, J = nightJobs(sv), ids = nightSel.map(v => v.split("|").pop());
+  const save = async (coll, data) => {
+    if (isTrial()){ if (coll === "svotes") trialSvotes[TRIAL_ME] = data; else trialPicks[TRIAL_ME] = data; saveTrial(); renderWall(); return; }
+    nightSaving = true; renderNight(true);
+    try { await db.doc(coll + "/" + myId()).set(data); if (coll === "svotes") mySvote = data; else myPick = data; }
+    catch(_){ toast("That didn't go through. Try again."); }
+    finally { nightSaving = false; renderNight(true); }
+  };
+  const base = mySvFor(sv) || { round: sv.round, game: sv.game };
+  if (kind === "shield") return save("svotes", { ...base, round: sv.round, game: sv.game, targets: ids, target: ids[0] || null, at: Date.now() });
+  if (kind === "poll") return save("svotes", { ...base, round: sv.round, game: sv.game, poll: ids, pollAt: Date.now() });
+  const t = J.t; if (!t) return;
+  const sub = t.sub || 0, prev = J.pk || {};
+  if (kind === "noms") return save("tpicks", { ...prev, round: t.round, sub, noms: ids.filter(id => (t.candidates || []).includes(id)), vote: prev.vote || null });
+  if (kind === "choose" && t.mode === "dmurder"){
+    const lists = t.lists || {}, owners = Object.keys(lists).slice(0, 2);
+    const dvotes = nightSel.map(v => { const [g, , id] = v.split("|"); return { list: owners[+g] || null, id }; });
+    if (dvotes.length !== 2 || dvotes[0].id === dvotes[1].id){ toast("Choose two different players"); return; }
+    return save("tpicks", { ...prev, round: t.round, sub, attempt: 1, vote: null, dvotes });
+  }
+  if (kind === "choose2") return save("tpicks", { ...prev, round: t.round, sub, attempt: t.attempt || 1, mvote: ids[0] });
+  if (kind === "choose" || kind === "cull") return save("tpicks", { ...prev, round: t.round, sub, attempt: t.attempt || 1, vote: ids[0], ...(t.alsoMurder ? { mvote: null } : {}) });
 }
 async function recordShortlist(ids){ await bumpStats(s => { ids.forEach(id => add(s.shortlisted, id)); }); }
 async function recordMurder(victim, pickers){ await bumpStats(s => { (pickers || []).forEach(id => add(s.murderPicks, id)); }); }
@@ -5685,6 +6212,12 @@ function computeAwards(plan){
   const winners = plan.winner === "traitors" ? plan.traitorsLeft : (plan.order || []).filter(id => plan.allRoles[id] !== "traitor");
   const perfect = winners.filter(id => inVote.includes(id) && get("received", id) === 0);
   if (perfect.length) out.push({ title: "Perfect Game", desc: "Never received a banishment vote, and won", ids: perfect, line: "0 votes received · won as " + (plan.winner === "traitors" ? "a Traitor" : "Faithful") });
+
+  // The suspicion poll, revealed only now.
+  w = best(all, "suspected", "max");
+  if (w.length && get("suspected", w[0]) > 0) out.push({ title: "Prime Suspect", desc: "Picked as suspicious the most times in the night's suspicion poll", ids: w, line: "picked as suspicious " + plural(get("suspected", w[0]), "time", "times") });
+  w = best(all.filter(id => !traitorsEver.includes(id)), "sixth", "max");
+  if (w.length && get("sixth", w[0]) > 0) out.push({ title: "Sixth Sense", desc: "Picked an actual Traitor the most times in the suspicion poll", ids: w, line: "picked a Traitor " + plural(get("sixth", w[0]), "time", "times") });
 
   // First Blood: the first player out, by murder or banishment, who never came back.
   const evs = s.events || [];
@@ -5813,6 +6346,8 @@ function chartModel(){
   rows.push({ label: "Round", head: true, cells: cols.map((c, i) => ({ text: String(i + 1), cls: "head" })) });
   rows.push({ label: "Traitors' decision", head: true, cells: cols.map(c => {
     const n = c.night, ms = c.murders.map(m => m.id);
+    if (n && n.kind === "recruit" && ms.length) return { text: nameTxt(n.id) + " · " + ms.map(nameTxt).join(", "), sub: ["Recruited and murdered"], cls: "traitor" };
+    if (n && n.kind === "recruit" && n.saved) return { text: nameTxt(n.id), sub: ["Recruited · murder stopped by a shield"], cls: "traitor" };
     if (n && n.kind === "recruit") return { text: nameTxt(n.id), sub: ["Recruited"], cls: "traitor" };
     if (ms.length) return { text: ms.map(nameTxt).join(", "), sub: [n && n.mode === "plain" ? "Murder in plain sight" : n && n.mode === "chain" ? "Safety Chain murder" : "Murder"], cls: roleCell(ms[0]) };
     if (n && n.kind === "shielded") return { text: "None", sub: ["Saved by a shield"], cls: "plain" };
