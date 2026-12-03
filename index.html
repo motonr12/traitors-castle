@@ -1700,7 +1700,9 @@ function fireOpen(){
       return !!b.done && !b.pendingNotice && !(n && n.active);   // one banishment after the Betrayal, then the Fire Pit
     }
   }
-  return n <= fireAt();
+  // Full games: the Fire Pit comes after a Round Table. If a shield save left a night as the last step at 5,
+  // one more banishment comes first and the Fire Pit opens at 4.
+  return n <= fireAt() && (smallParty() || !lastStepWasNight() || n < fireAt());
 }
 const secretRoleAt = () => smallParty() ? 0 : 6;   // small party: no secret banishments before the Fire Pit
 function shuffle(a){
@@ -3850,9 +3852,10 @@ function recommendNext(){
   if (fireOpen()) return T("Fire Pit", `${n} players are left.`);
   if (!k && canRevive) return T("Revive", "No Traitors are left, so the revived player returns as a Traitor.");
   const nightRec = () => {
-    if (!blindHost() && !betrayalUsed() && !betrayalBlock() && k >= 4 && randomTraitors() && n === 9 && sizePlan().betrayal9) return T("Betrayal (Special murders)", `The night at 9 with all ${k} Traitors still in.`);
-    if (!blindHost() && !smallParty() && n === 7 && k >= 3 && !cullUsed()) return T("The cull (Special murders)", `${k} Traitors at the final 7: they must murder one of their own, so 2 remain.`);
-    if (!blindHost() && !betrayalUsed() && !betrayalBlock() && k === 2 && (smallParty() ? n <= 5 : (n === 9 && !randomTraitors()))) return T("Betrayal (Special murders)", `${n} players and exactly 2 Traitors: the Betrayal's first chance.`);
+    // A shield save shifts the count by one, so "the night at 9" also means a night at 10, and "at 7" one at 8.
+    if (!blindHost() && !betrayalUsed() && !betrayalBlock() && k >= 4 && randomTraitors() && (n === 9 || n === 10) && sizePlan().betrayal9) return T("Betrayal (Special murders)", `The night at ${n} with all ${k} Traitors still in.`);
+    if (!blindHost() && !smallParty() && (n === 7 || n === 8) && k >= 3 && !cullUsed()) return T("The cull (Special murders)", `${k} Traitors at the final 7: they must murder one of their own, so 2 remain.`);
+    if (!blindHost() && !betrayalUsed() && !betrayalBlock() && k === 2 && (smallParty() ? n <= 5 : ((n === 9 || n === 10) && !randomTraitors()))) return T("Betrayal (Special murders)", `${n} players and exactly 2 Traitors: the Betrayal's first chance.`);
     if (recruitRule() === "forced") return T("Turret", n <= 10 ? "A lone Traitor must recruit tonight, and murder too." : "A lone Traitor must recruit tonight.");
     return T("Turret", "Next is a night.");
   };
@@ -3898,13 +3901,13 @@ function recommendNext(){
   // (nights on odd counts, Round Tables on even); failing that, once the count is 2 below its mark.
   if (openingDone && !next && canRevive && plan.reviveAt){
     const clash = n <= 11 && (lastWasNight ? n % 2 === 1 : n % 2 === 0);
-    if ((clash && n <= plan.reviveAt + 1) || n <= plan.reviveAt - 2) return T("Revive", `The special rounds are done and ${n} players are left: time for the revive.`);
+    if ((clash && n <= plan.reviveAt + 1) || n <= plan.reviveAt - 2) return T("Revive", plan.order.length ? `The special rounds are done and ${n} players are left: time for the revive.` : `${n} players are left: time for the revive.`);
   }
-  if (!openingDone || n > 11) return lastWasNight ? T("Round Table (Start vote)", "Nights and Round Tables alternate.") : nightRec();
-  // The final stretch: nights on odd numbers, Round Tables on even, so the night at 9 and the banishment at 6 line up.
-  if (n % 2 === 1){ const r = nightRec(); return lastWasNight && r.why === "Next is a night." ? T(r.title, `No Round Table now: with ${n} left, the next step is another night.`) : r; }
-  return T("Round Table (Start vote)", n === 6 ? "The final 6 is always a banishment." : `${n} players: a Round Table.`);
+  // Nights and Round Tables always alternate. If a shield save has shifted the count, the Fire Pit simply
+  // waits for the next Round Table (see fireOpen), so the last step before it is still a banishment.
+  return lastWasNight ? T("Round Table (Start vote)", n === 6 ? "The final 6 is always a banishment." : n <= fireAt() ? "One more banishment before the Fire Pit." : "Nights and Round Tables alternate.") : nightRec();
 }
+const lastStepWasNight = () => { const st = (statsNow().events || []).filter(e => e.type === "night" || e.type === "vote"); return !!st.length && st[st.length - 1].type === "night"; };
 // The plan for this game's starting size: how long the opening runs, which special rounds, where the revive goes.
 // Fewer special rounds as the starting count drops: 20 four, 19 three, 13-18 two, 12 one, 11 none.
 // Each order is chosen so nights and Round Tables keep alternating all the way to the Fire Pit (with the revive).
@@ -3932,6 +3935,9 @@ function sizePlan(){
   return drawn && drawn.length === pl.order.length ? { ...pl, order: drawn } : pl;
 }
 function sizePlanBase(N){
+  // Under 11 with small party mode off: no special rounds. Even sizes get a revive, placed where it keeps
+  // nights and Round Tables alternating down to a banishment at 6 (odd sizes line up without one).
+  if (N < 11) return { N, order: [], openOut: 2, reviveAt: N % 2 ? 0 : 8, betrayal9: false };
   if (N <= 20){ const M = Math.max(11, N); return { N, order: PLAN_ORDERS[M], openOut: PLAN_OPEN[M], reviveAt: N >= 14 ? 10 : N >= 12 ? 8 : 0, betrayal9: N >= 14 }; }
   return { N, order: PLAN_ORDERS[N % 2 ? 19 : 20], openLeft: 16, reviveAt: 10, betrayal9: true };   // odd sizes use 19's order
 }
