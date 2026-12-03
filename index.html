@@ -469,6 +469,8 @@ body.shake #immunityOverlay .betrayal-card{animation:betrayal-shake .8s cubic-be
 .game-chart td.ch-plain{background:#fbf9f4}
 .game-chart td.ch-murdered{background:#7b1712;color:#fff}
 .game-chart td.ch-banished{background:#e3867a;color:#2a0f0b}
+.game-chart td.ch-winner{background:#c9a35c;color:#1d1b17;font-weight:700}
+.game-chart td.ch-runnerup{background:#efe2c4;color:#1d1b17}
 .game-chart tr.ch-sep th,.game-chart tr.ch-sep td{border-bottom:6px solid #1d1b17}
 .ghost-reveal{display:flex;flex-direction:column;align-items:center;gap:14px;padding:clamp(18px,4vh,40px) 12px;border-radius:2px;
   background:radial-gradient(ellipse at 50% 40%,rgba(160,190,200,.16),rgba(5,8,8,.96) 70%),#050808;color:#dbe6e8;animation:ghostIn 1.4s ease-out both}
@@ -6345,11 +6347,16 @@ function chartModel(){
   // elimination down to the very first one out at the bottom.
   const outAt = {};
   events.forEach((e, i) => { if (e.type === "elim") outAt[e.id] = i; if (e.type === "revive") delete outAt[e.id]; });
-  const rowsOrder = everyone.slice().sort((a, b) => (outAt[b] ?? Infinity) - (outAt[a] ?? Infinity));
+  // Once the game is over, one more column shows how it ended: the winners (on top), any survivors on the
+  // losing side (runners-up), and the last player banished at the Fire Pit.
+  const f = fireState(), done = !!(f && f.winner), extra = done ? 1 : 0, alive = new Set(livingIds());
+  const won = id => done && alive.has(id) && ((roleOf(data, id) === "traitor") === (f.winner === "traitors"));
+  const rowsOrder = everyone.slice().sort((a, b) => (outAt[b] ?? Infinity) - (outAt[a] ?? Infinity) || (won(b) - won(a)));
   const nameTxt = id => nameOf(id);
   const roleCell = id => roleOf(data, id) === "traitor" ? "traitor" : "faithful";
   const rows = [];
-  rows.push({ label: "Round", head: true, cells: cols.map((c, i) => ({ text: String(i + 1), cls: "head" })) });
+  const endCell = done ? [{ text: "", cls: "plain" }] : [];
+  rows.push({ label: "Round", head: true, cells: cols.map((c, i) => ({ text: String(i + 1), cls: "head" })).concat(done ? [{ text: "End", cls: "head" }] : []) });
   rows.push({ label: "Traitors' decision", head: true, cells: cols.map(c => {
     const n = c.night, ms = c.murders.map(m => m.id);
     if (n && n.kind === "recruit" && ms.length) return { text: nameTxt(n.id) + " · " + ms.map(nameTxt).join(", "), sub: ["Recruited and murdered"], cls: "traitor" };
@@ -6359,27 +6366,28 @@ function chartModel(){
     if (n && n.kind === "shielded") return { text: "None", sub: ["Saved by a shield"], cls: "plain" };
     if (n) return { text: "None", sub: [n.mode === "plain" ? "Plain sight failed" : "No murder"], cls: "plain" };
     return { text: "—", cls: "plain" };
-  }) });
-  rows.push({ label: "Shield", head: true, cells: cols.map(c => ({ text: c.night && (c.night.shields || []).length ? c.night.shields.map(nameTxt).join(", ") : c.night ? "None" : "—", cls: "plain" })) });
+  }).concat(endCell) });
+  rows.push({ label: "Shield", head: true, cells: cols.map(c => ({ text: c.night && (c.night.shields || []).length ? c.night.shields.map(nameTxt).join(", ") : c.night ? "None" : "—", cls: "plain" })).concat(endCell) });
   rows.push({ label: "Banishment", head: true, cells: cols.map(c => {
     if (!c.banished) return { text: "None", cls: "plain" };
     const list = c.banishedList || [c.banished], rl = list.map(e => (e.role || roleOf(data, e.id)) === "traitor" ? "traitor" : "faithful");
     const subs = (list.length > 1 ? ["Double banishment"] : []).concat(c.votes.some(v => v.endgame) ? ["Fire Pit"] : []);
     return { text: list.map(e => nameTxt(e.id)).join(" & "), sub: subs, cls: rl.every(r => r === rl[0]) ? rl[0] : "plain" };
-  }) });
+  }).concat(endCell) });
   rows.push({ label: "Vote", head: true, sep: true, cells: cols.map(c => c.votes.length
     ? { text: tallyText(c.votes[0]), sub: c.votes.slice(1).map(r => "Revote " + tallyText(r)), cls: "plain" }
-    : { text: "—", cls: "plain" }) });
+    : { text: "—", cls: "plain" }).concat(endCell) });
   rowsOrder.forEach(id => {
     const startRole = data.start[id] || roleOf(data, id), endRole = roleOf(data, id);
-    const spans = (elim[id] || []).map(e => ({ ...e, end: e.end == null ? cols.length : e.end }));
+    const spans = (elim[id] || []).map(e => ({ ...e, end: e.end == null ? cols.length + extra : e.end }));
     const cells = [];
-    for (let i = 0; i < cols.length; ){
+    for (let i = 0; i < cols.length + extra; ){
       const sp = spans.find(e => e.col === i && e.end > i);
       if (sp){
         cells.push({ text: sp.kind, sub: ["Round " + (sp.kind === "Banished" ? sp.col : sp.col + 1)], cls: sp.kind === "Murdered" ? "murdered" : "banished", span: sp.end - i });
         i = sp.end; continue;
       }
+      if (i === cols.length){ cells.push(alive.has(id) ? (won(id) ? { text: "Winner", cls: "winner" } : { text: "Runner-up", cls: "runnerup" }) : { text: "", cls: "" }); i++; continue; }
       const c = cols[i];
       if (!c.votes.length){ cells.push({ text: "", cls: "" }); i++; continue; }
       const first = (c.votes[0].votes || {})[id];
@@ -6389,7 +6397,7 @@ function chartModel(){
     }
     rows.push({ label: nameTxt(id), player: true, startRole, endRole, cells });
   });
-  return { ncols: cols.length, rows };
+  return { ncols: cols.length + extra, rows };
 }
 function chartHtml(model){
   const m = model || chartModel();
@@ -6413,7 +6421,7 @@ function chartHtml(model){
 const CHART_COLORS = {
   head: ["#e2ddd1", "#1d1b17"], plain: ["#fbf9f4", "#1d1b17"], "": ["#f3efe6", "#1d1b17"],
   faithful: ["#2557a7", "#ffffff"], traitor: ["#6e1430", "#ffffff"],
-  murdered: ["#7b1712", "#ffffff"], banished: ["#e3867a", "#2a0f0b"], label: ["#e2ddd1", "#1d1b17"], name: ["#ebe6db", "#1d1b17"]
+  murdered: ["#7b1712", "#ffffff"], banished: ["#e3867a", "#2a0f0b"], winner: ["#c9a35c", "#1d1b17"], runnerup: ["#efe2c4", "#1d1b17"], label: ["#e2ddd1", "#1d1b17"], name: ["#ebe6db", "#1d1b17"]
 };
 function chartCanvas(){
   const m = chartModel(); if (!m) return null;
