@@ -510,6 +510,7 @@ details.ghost-block > summary:focus-visible{outline:2px solid var(--parchment);o
 .role-tag.safe{border-color:#6f8f6a;color:#bcd7b5}
 .card.breakfast,.screen-mode #wall .card.breakfast{animation:fadein 3s ease-in both}
 .card.breakfast.out,.screen-mode #wall .card.breakfast.out{animation-duration:4.5s}
+.card.breakfast.turned{animation:none}.card.turned .stamp,.card.turned .role-tag{animation:fadein 1.6s ease-in both}.card.turned img{transition:filter 1.6s ease-in}
 @keyframes fadein{from{opacity:0;filter:brightness(.2)}to{opacity:1;filter:none}}
 @media (prefers-reduced-motion:reduce){.card.breakfast,.screen-mode #wall .card.breakfast{animation:none}}
 .toast{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);background:var(--parchment);color:var(--stone);padding:10px 18px;font-family:var(--font-display);letter-spacing:.1em;z-index:20}
@@ -2533,6 +2534,8 @@ async function startVote(opts){
   // Haunting: last night's victim casts one vote at the next Round Table (not at a revote or the Fire Pit).
   const h = !revote && !(opts && opts.endgame) ? hauntState() : null;
   const haunt = h && h.id && !livingIds().includes(h.id) ? h.id : null;
+  // The banishment after a haunting is always a regular one.
+  if (haunt && opts){ opts = { ...opts }; delete opts.special; delete opts.showdown; }
   if (haunt){ voters = voters.concat([haunt]); await setHaunt(null).catch(()=>{}); }
   if (voters.length < (revote ? 2 : (opts && opts.endgame ? 2 : 3))){ toast("A vote needs at least 3 players still in the game"); return; }
   const now = Date.now();
@@ -2643,6 +2646,8 @@ async function closeVote(v){
   let order = suspenseOrder(v.voters, L, D, immune);
   // A revote after a tie: the tied players' own votes are revealed first.
   if (v.isRevote && v.candidates && !v.showdown) order = order.filter(id => v.candidates.includes(id)).concat(order.filter(id => !v.candidates.includes(id)));
+  // A haunting: the ghost's vote is read first.
+  if (v.haunt && !v.isRevote && order.includes(v.haunt)) order = [v.haunt].concat(order.filter(id => id !== v.haunt));
   if (v.ghostVote && L[GHOSTS_ID]) order.push(GHOSTS_ID); // the ghosts speak last
   // Secret ballot: the votes are still read one by one ("First vote… Saffy"), but never who cast them.
   // The whole reveal fits in about a minute: each vote gets an equal slice of the time,
@@ -3283,7 +3288,7 @@ try { new ResizeObserver(() => applyScreenLayout()).observe(document.body); } ca
 // the traitors' picks from tpicks/<traitorId>. Faithfuls and the screen read none of it.
 // Breakfast: host/plan holds the hidden order; game/murder only ever holds what has
 // already been revealed, so nobody can peek ahead.
-const FIRST_BATCH_MS = 3000, BATCH_MS = 8000, FINAL_MS = 12000, TRIAL_PICK_MS = 1500;
+const DL_ANNOUNCE_MS = 7000, MARKED_ANNOUNCE_MS = 8000, FIRST_BATCH_MS = 3000, BATCH_MS = 8000, FINAL_MS = 12000, TRIAL_PICK_MS = 1500;
 let hostTurret = null, tpicks = {}, myTurret = null, myPick = null;
 let liveMurder = null, murderPlan = null;
 let trialPicks = {};
@@ -3324,13 +3329,16 @@ const turretOrMurderBusy = () => turretActive() || murderActive() || chainLive()
 // While the Secret Traitor is hidden, nobody's Turret view shows the other side.
 function secretView(view, t, id){
   if (!t.secret) return view;
-  if (id === t.secret) return { ...view, traitors: [id], chooser: null, shortlisters: (view.shortlisters || []).includes(id) ? [id] : [], candidates: livingIds().filter(x => x !== id), entries: null, secretMe: true };
-  return { ...view, traitors: (view.traitors || []).filter(x => x !== t.secret), shortlisters: (view.shortlisters || []).filter(x => x !== t.secret), secretOther: (view.shortlisters || []).includes(t.secret) };
+  // The Secret Traitor's Marked list is everyone who got a vote (Traitors too), so it can't show who the other Traitors are.
+  if (id === t.secret) return { ...view, ...(view.marked ? { marked: votedLastRT().filter(x => x !== id) } : {}), traitors: [id], chooser: null, shortlisters: (view.shortlisters || []).includes(id) ? [id] : [], candidates: livingIds().filter(x => x !== id), entries: null, secretMe: true };
+  const known = (view.traitors || []).filter(x => x !== t.secret);
+  // The other Traitors' Marked list includes the Secret Traitor if they got a vote, so it doesn't give them away.
+  return { ...view, ...(view.marked ? { marked: votedLastRT().filter(x => !known.includes(x)) } : {}), traitors: known, shortlisters: (view.shortlisters || []).filter(x => x !== t.secret), secretOther: (view.shortlisters || []).includes(t.secret) };
 }
 function myTurretView(){
   if (isTrial()){
     const t = trialGame.turret;
-    return t && t.traitors.includes(TRIAL_ME) ? secretView({ ...t, progress: turretProgress(t), taken: nominationsOf(t) }, t, TRIAL_ME) : null;
+    return t && t.traitors.includes(TRIAL_ME) ? secretView({ ...t, special: t.special === "haunt" ? null : t.special || null, progress: turretProgress(t), taken: nominationsOf(t) }, t, TRIAL_ME) : null;
   }
   return myTurret;
 }
@@ -3429,7 +3437,7 @@ async function fanOut(t, force){
   const key = JSON.stringify([t.round, t.sub, t.mode, t.phase, t.attempt, t.shortlist, t.entries, t.victim, t.victims, t.lists, t.tie, progress, nominationsOf(t)]);
   if (!force && key === lastFanKey) return;
   lastFanKey = key;
-  const view = { round: t.round, special: t.special || null, dm: t.dm || null, lists: t.lists || null, victims: t.victims || null, noMurder: !!t.noMurder, traitors: t.traitors, sub: t.sub || 0, chooser: t.chooser || null, shortlisters: t.shortlisters || null, nomMin: t.nomMin || 1, nomMax: t.nomMax || 2, taken: nominationsOf(t), optional: !!t.optional, declined: t.declined || null, accepted: !!t.accepted, refused: !!t.refused, mode: t.mode || "murder", task: t.task || null, failed: !!t.failed, phase: t.phase, attempt: t.attempt || 1, candidates: t.candidates, shortlist: t.shortlist, entries: t.entries || null, victim: t.victim, alsoMurder: !!t.alsoMurder, murder: t.murder || null, tie: t.tie, firstTie: t.firstTie || null, randomPick: !!t.randomPick, progress };
+  const view = { round: t.round, special: t.special === "haunt" ? null : t.special || null, marked: t.marked || null, dm: t.dm || null, lists: t.lists || null, victims: t.victims || null, noMurder: !!t.noMurder, traitors: t.traitors, sub: t.sub || 0, chooser: t.chooser || null, shortlisters: t.shortlisters || null, nomMin: t.nomMin || 1, nomMax: t.nomMax || 2, taken: nominationsOf(t), optional: !!t.optional, declined: t.declined || null, accepted: !!t.accepted, refused: !!t.refused, mode: t.mode || "murder", task: t.task || null, failed: !!t.failed, phase: t.phase, attempt: t.attempt || 1, candidates: t.candidates, shortlist: t.shortlist, entries: t.entries || null, victim: t.victim, alsoMurder: !!t.alsoMurder, murder: t.murder || null, tie: t.tie, firstTie: t.firstTie || null, randomPick: !!t.randomPick, progress };
   await Promise.all(t.traitors.map(id => db.doc("turret/"+id).set(secretView(view, t, id))));
 }
 
@@ -3858,14 +3866,36 @@ async function closeTurretVote(t){
 const SP_NIGHTS = ["deathlist", "marked", "haunt"], SP_TABLES = ["secret", "savior", "showdown"];
 const SP_NAME = { deathlist: "Death list", marked: "The Marked", haunt: "Haunting", secret: "Secret ballot", savior: "Savior vote", showdown: "Showdown" };
 const SP_DESC = {
-  deathlist: "The Turret runs as usual. At breakfast everyone not on the Traitors' shortlist is revealed safe first, then the names on the death list one by one.",
-  marked: "The Traitors may only murder someone who got at least one vote at the last Round Table.",
-  haunt: "The Turret runs as usual. Tonight's victim comes back as a ghost to cast one vote at the next Round Table.",
+  deathlist: "The Turret runs as usual. Breakfast announces that the Traitors' shortlist will be revealed, then only the names on the death list appear, one by one, all still alive. Then you reveal which of them was murdered.",
+  marked: "The Traitors may only murder someone who got at least one vote at the last Round Table, and only they are told. Needs at least 3 such Faithful still in; otherwise another night is swapped in. Breakfast announces the rule, reveals everyone with no votes first, then the Marked.",
+  haunt: "Looks like a regular murder: the Traitors aren't told. After the murder is shown at breakfast, the victim is announced as haunting the next banishment. That Round Table is always a regular one, and the ghost's vote is read first.",
   secret: "Only the result is announced. Nobody sees who voted for whom.",
   savior: "Everyone votes for someone to save. The player with the fewest saves is banished (a tie is settled at random).",
   showdown: "The two players with the most votes face a revote, and only the others vote in it." };
 const spUsed = k => (statsNow().events || []).some(e => SP_NIGHTS.includes(k) ? e.type === "night" && e.mode === k : e.type === "vote" && e.special === k && !e.revote);
 // Faithful who got at least one vote at the last Round Table.
+// Everyone still in who received at least one vote at the last Round Table (Traitors too).
+function votedLastRT(){
+  const ev = statsNow().events || [], v = ev.slice().reverse().find(e => e.type === "vote" && !e.revote);
+  const got = new Set(Object.values((v && v.votes) || {}).filter(Boolean));
+  return livingIds().filter(id => got.has(id));
+}
+// The Marked runs only when at least 3 Faithful who got votes are still in; otherwise another night is swapped in.
+const MARKED_MIN = 3;
+const markedShort = () => markedIds().length < MARKED_MIN;
+function markedSub(order){
+  const ev = statsNow().events || [];
+  const unused = { plain: () => !mipsUsed(), chain: () => !chainUsed(), deathlist: () => !spUsed("deathlist"), haunt: () => !spUsed("haunt") };
+  const opts = Object.keys(unused).filter(k => !order.includes(k) && unused[k]());
+  if (!opts.length) return null;
+  return opts[((gameState().startedAt || 0) + ev.length) % opts.length];
+}
+async function swapMarked(sub){
+  const o = (drawnOrder() || []).slice(), i = o.indexOf("marked"); if (i < 0) return;
+  if (sub) o[i] = sub; else o.splice(i, 1);
+  if (isTrial()){ trialGame.specialOrder = o; saveTrial(); }
+  else await db.doc("host/specials").set({ ...(hostSpecials || {}), order: o });
+}
 function markedIds(){
   const ev = statsNow().events || [], v = ev.slice().reverse().find(e => e.type === "vote" && !e.revote);
   const R = roleMap(), got = new Set(Object.values((v && v.votes) || {}).filter(Boolean));
@@ -3878,7 +3908,11 @@ async function startSpecialNight(kind){
   let candidates = living.filter(id => R[id] === "faithful");
   if (!traitors.length || !candidates.length){ blindToast("There's nobody the Traitors can murder right now", "That can't be used right now"); return; }
   let marked = null;
-  if (kind === "marked"){ const m = markedIds(); if (m.length){ candidates = m; marked = m; } }
+  if (kind === "marked"){
+    const m = markedIds();
+    if (m.length < MARKED_MIN){ blindToast("The Marked needs at least 3 Faithful who got votes at the last Round Table", "That can't be used right now"); return; }
+    candidates = m; marked = m;
+  }
   trialPicks = {};
   try {
     const base = { round: (turretState()?.round || 0) + 1, mode: "murder", special: kind, marked, optional: false, phase:"decide", phaseAt: Date.now(), traitors, candidates, shortlist: [], victim: null, murder: null, tie: null };
@@ -3958,14 +3992,25 @@ async function startMurder(){
   const plan = { round, mode: t.mode || "murder", special: t.special || null, part: t.part || null, voteShield: svWinner,
     shieldVote: sv ? { round: sv.round, game: sv.game, chain: !!sv.chain, winner: svWinner, votes: svWinner ? svResult.counts[svWinner] : 0, total: svResult.total, tie: !!svResult.tie, saved: !!victim && victim === svWinner } : null, shields: [...new Set(livingIds().filter(id => hasShield(id)).concat(svWinner ? [svWinner] : []))], pickers, ghostBets: ghostBetsLocked, victim: shielded ? null : victim, saved: shielded && !recruit && !failed ? victim : null, recruit: recruit ? victim : both ? t.victim : null, batches, finalSafe };
   if (t.special === "deathlist"){
-    // Death list: everyone not on the Traitors' shortlist is revealed safe first, then the listed names one by one.
+    // Death list: breakfast announces that the shortlist will be revealed, then only the listed names appear, one by one,
+    // all still alive (the victim too). Nobody else is shown. The host then reveals the murder.
     const list = [...new Set(t.shortlist || [])].filter(id => living.includes(id));
     if (list.length && (!victim || list.includes(victim))){
-      const off = shuffle(living.filter(id => !list.includes(id)));
-      const onSafe = shuffle(list.filter(id => id !== victim));
       plan.deathList = list;
-      plan.finalSafe = onSafe.slice(-1).concat(shieldSave ? [victim] : []);
-      plan.batches = (off.length ? [{ ids: off }] : []).concat(onSafe.slice(0, -1).map(id => ({ ids: [id] })));
+      plan.finalSafe = [];
+      plan.batches = shuffle(list.slice()).map(id => ({ ids: [id], dl: true }));
+    }
+  }
+  if (t.special === "marked" && (t.marked || []).length){
+    // The Marked: everyone who got no vote at the last Round Table arrives first, then those who did.
+    const got = votedLastRT();
+    const noVote = shuffle(field.filter(id => !got.includes(id) && id !== victim)), voted = shuffle(field.filter(id => got.includes(id) && id !== victim));
+    if (!victim || got.includes(victim)){
+      const fc = Math.min(voted.length, finalCount);
+      plan.finalSafe = voted.slice(voted.length - fc).concat(shieldSave ? [victim] : []);
+      const nvB = buildBatches(noVote, field.length);
+      plan.batches = nvB.concat(buildBatches(voted.slice(0, voted.length - fc), field.length));
+      plan.markedFrom = nvB.length;
     }
   }
   if (t.mode === "dmurder" && Array.isArray(t.victims)){
@@ -3981,7 +4026,10 @@ async function startMurder(){
     if (plan.shieldVote) plan.shieldVote.saved = !!svWinner && savedL.includes(svWinner);
   }
   const pub = { round, phase:"reveal", stage: plan.batches.length ? "batches" : "suspense", startedAt: now, double: t.mode === "dmurder", cull: t.mode === "cull",
-    nextAt: now + (plan.batches.length ? FIRST_BATCH_MS : FINAL_MS) * TSPEED(), total: field.length, shown: [], final: null, plain: t.mode === "plain", special: t.special || null, deathList: plan.deathList || null };
+    nextAt: now + (plan.batches.length ? FIRST_BATCH_MS : FINAL_MS) * TSPEED(), total: field.length, shown: [], final: null, plain: t.mode === "plain", special: t.special === "haunt" ? null : t.special || null, deathList: plan.deathList ? plan.deathList.length : null, ...(plan.markedFrom != null ? { markedFrom: plan.markedFrom } : {}) };
+  if (plan.deathList) pub.nextAt = now + DL_ANNOUNCE_MS * TSPEED();
+  // The Marked: breakfast first announces the rule, then the usual reveal begins.
+  if (t.special === "marked"){ pub.announceUntil = now + MARKED_ANNOUNCE_MS * TSPEED(); pub.nextAt += MARKED_ANNOUNCE_MS * TSPEED(); }
   try {
     if (sv) await closeShieldVote();
     if (svWinner) await grantVoteShield(svWinner, round, now, !!(sv && sv.chain));
@@ -3997,6 +4045,13 @@ async function startMurder(){
     }
     toast("Breakfast is served");
   } catch(_){ toast("The murder couldn't start. Try again."); }
+}
+async function revealDeathList(){
+  const m = murderState(), plan = planState();
+  if (!m || m.stage !== "await" || !plan || plan.round !== m.round) return;
+  const victims = plan.victims || (plan.victim ? [plan.victim] : []);
+  try { await putMurder({ ...m, stage:"done", phase:"done", final: { safe: [], victim: plan.victim || null, victims }, lastAt: Date.now() }); }
+  catch(_){ toast("That didn't save. Try again."); }
 }
 async function putMurder(m){
   if (isTrial()){ trialGame.murder = m; saveTrial(); renderWall(); return; }
@@ -4034,6 +4089,8 @@ function recommendNext(){
   const canRevive = !ghostMeta().reviveUsed && reviveIds().length > 0;
   const T = (title, why) => ({ title, why });
   if (fireOpen()) return T("Fire Pit", `${n} players are left.`);
+  const hs = hauntState();
+  if (hs && hs.id && !living.includes(hs.id)) return T("Round Table (Start vote)", `A haunting: the ghost of ${nameOf(hs.id)} casts the first vote at this regular banishment.`);
   if (baseGame()){
     // Base game: nights and Round Tables alternate, nothing else, until the Fire Pit.
     if (!k) return T("Turret", "No Traitors are left: tonight a new Traitor is chosen in secret, so the game goes on.");
@@ -4086,6 +4143,11 @@ function recommendNext(){
     const why = { plain: lead + "The Traitors get a task.", chain: lead + "Murder from the unsafe.", double: lead + "The two with the most votes leave.", dm: lead + "Two Faithful are murdered, one shortlist each." };
     if (next === "rt") return T("Round Table (Start vote)", "Between special rounds comes a regular banishment.");
     if (SP_TABLES.includes(next)) return T(SP_NAME[next] + " (Special Round Table)", lead + SP_DESC[next]);
+    if (next === "marked" && !lone && markedShort()){
+      const sub = markedSub(plan.order), why0 = "Too few players who got votes at the last Round Table are left for The Marked, so ";
+      if (!sub) return { ...T("Turret", why0 + "tonight is a regular murder instead."), swap: true, sub: null };
+      return { ...T(SP_NIGHTS.includes(sub) ? SP_NAME[sub] + " (Special murders)" : names[sub], why0 + "this game swaps in " + (SP_NAME[sub] || names[sub].replace(/ \(.*$/, "")) + " instead."), swap: true, sub };
+    }
     if (SP_NIGHTS.includes(next) && !lone) return T(SP_NAME[next] + " (Special murders)", lead + SP_DESC[next]);
     if (lone && next !== "double") return T("Turret (extra recruit night)", `Only 1 Traitor is left: they recruit before the ${next === "plain" || SP_NIGHTS.includes(next) ? "special rounds go on" : next === "chain" ? "Safety Chain" : "double murder"}.`);
     return T(names[next], why[next]);
@@ -4189,6 +4251,7 @@ function recGoBtn(r){
 }
 async function goRecommended(){
   const r = recommendNext(); if (!r || voteBusy() || turretOrMurderBusy()) return;
+  if (r.swap) await swapMarked(r.sub).catch(()=>{});
   const t = r.title;
   if (t.startsWith("Turret")) return startTurret();
   if (t.startsWith("Round Table")) return startVote();
@@ -4240,7 +4303,7 @@ async function ensureShieldVote(t){
   const c = t.mode === "chain" ? chainState() : null;
   const candidates = c ? c.remaining.filter(id => livingIds().includes(id)) : null;
   const shape = twoStep ? nightShape(t.mode, livingIds().length, candidates) : null;
-  await putSvote({ round: t.round, game: svGame(), open: true, openedAt: Date.now(), voters: livingIds(), candidates, chain: !!c, twoStep, shape, noShield, special: t.special || null, marked: t.marked || null });
+  await putSvote({ round: t.round, game: svGame(), open: true, openedAt: Date.now(), voters: livingIds(), candidates, chain: !!c, twoStep, shape, noShield, special: t.special === "haunt" || t.special === "marked" ? null : t.special || null });   // the haunting is never told; the Marked is told only to the Traitors
 }
 async function closeShieldVote(){
   const sv = svoteState();
@@ -4500,9 +4563,10 @@ async function turretAutomation(){
       if (m.stage === "batches"){
         const shown = m.shown.concat([plan.batches[m.shown.length]]);
         const last = shown.length >= plan.batches.length;
-        await putMurder({ ...m, shown, stage: last ? "suspense" : "batches", nextAt: now + (last ? FINAL_MS : BATCH_MS) * TSPEED(), lastAt: now });
+        // The death list waits on the last listed name for the host to reveal the murder.
+        await putMurder({ ...m, shown, stage: last ? (plan.deathList ? "await" : "suspense") : "batches", nextAt: now + (last ? FINAL_MS : BATCH_MS) * TSPEED(), lastAt: now });
       } else if (m.stage === "suspense"){
-        await putMurder({ ...m, stage:"done", phase:"done", final: { safe: plan.finalSafe, victim: plan.victim || null, victims: plan.victims || (plan.victim ? [plan.victim] : []) }, lastAt: now });
+        await putMurder({ ...m, stage:"done", phase:"done", final: { safe: plan.finalSafe, victim: plan.victim || null, victims: plan.victims || (plan.victim ? [plan.victim] : []) }, lastAt: now, ...(plan.special === "haunt" && plan.victim ? { haunt: plan.victim } : {}) });
       }
     }
     // Statuses, powers and recruits change only once the last portrait has faded in,
@@ -4584,15 +4648,21 @@ function renderTurret(force){
     } else if (murderActive()){
       const shownN = m.shown.reduce((a, b) => a + b.ids.length, 0) + (m.final ? m.final.safe.length + 1 : 0);
       const plan = blindHost() ? null : planState();
-      key = ["hm", m.round, m.stage, shownN].join("|");
+      key = ["hm", m.round, m.stage, shownN, m.shown.length, !!m.announceUntil && Date.now() < m.announceUntil, hauntAnnounced(m)].join("|");
       const savedNote = plan && plan.saved ? `<b>${escapeHtml(nameOf(plan.saved))}</b> was targeted but their shield saved them, so nobody dies.` : "";
       const status = m.stage === "done"
-        ? `<p style="margin:0">${(m.final.victims || []).length > 1 ? `${namesList(m.final.victims)} have been revealed as murdered.` : m.final.victim ? `<b>${escapeHtml(nameOf(m.final.victim))}</b> has been revealed as murdered.` : `Everyone was revealed as safe. ${savedNote}`}</p>`
+        ? `${m.haunt ? `<p style="margin:0">A haunting: <b>${escapeHtml(nameOf(m.haunt))}</b> ${hauntAnnounced(m) ? "has been announced as haunting" : "will be announced as haunting"} the next banishment. Next is a regular Round Table, where their ghost votes first.</p>` : ""}<p style="margin:0">${(m.final.victims || []).length > 1 ? `${namesList(m.final.victims)} have been revealed as murdered.` : m.final.victim ? `<b>${escapeHtml(nameOf(m.final.victim))}</b> has been revealed as murdered.` : `Everyone was revealed as safe. ${savedNote}`}</p>`
+        : m.stage === "await"
+          ? `<p style="margin:0">The whole death list is on ${screenOn() ? "the screen" : "everyone's phones"}, all still alive. ${plan ? (plan.victim ? `The victim is <b>${escapeHtml(nameOf(plan.victim))}</b>.` : savedNote || "Nobody on it was murdered.") : ""} Reveal the murder when you're ready.</p>`
+        : m.announceUntil && !m.shown.length && m.stage !== "done" && Date.now() < m.announceUntil
+          ? `<p style="margin:0">Announcing the Marked: only players who received a vote at the last Round Table could be murdered. The reveal starts next.</p>`
+        : m.deathList && m.stage === "batches"
+          ? `<p style="margin:0">${m.shown.length ? `${m.shown.length} of ${m.deathList} names on the death list revealed.` : "Announcing the death list: the Traitors' shortlist is about to be revealed."}</p>`
         : m.stage === "suspense"
           ? `<p style="margin:0">The last players are about to be revealed. ${plan ? ((plan.victims || []).length > 1 ? `The victims are ${namesList(plan.victims)}.` : plan.victim ? `The victim is <b>${escapeHtml(nameOf(plan.victim))}</b>.` : savedNote) : ""}</p>`
           : `<p style="margin:0">${shownN} of ${m.total} revealed as safe so far.</p>`;
       html = `<span class="kicker">Breakfast · Murder ${m.round}</span><h3>The breakfast reveal is on ${screenOn() ? "the community screen" : "everyone's phones"}</h3>${status}
-        <div class="acts"><button class="btn ${m.stage === "done" ? "solid" : "small"}" type="button" data-turret="end-murder">End murder</button></div>`;
+        <div class="acts">${m.stage === "await" ? `<button class="btn solid danger" type="button" data-turret="dl-reveal">Reveal the murder</button>` : ""}<button class="btn ${m.stage === "done" ? "solid" : "small"}" type="button" data-turret="end-murder">End murder</button></div>`;
     } else {
       const pr = turretProgress(t), P = picksMap();
       const noms = nominationsOf(t);
@@ -4883,6 +4953,7 @@ $("turretStage").addEventListener("click", e => {
   else if (a === "plain-fail") resolvePlain(null);
   else if (a === "tie-random" && t && t.phase === "tie" && (t.tie || []).length) pickVictim(t.tie[Math.floor(Math.random() * t.tie.length)]);
   else if (a === "end-murder") endMurder();
+  else if (a === "dl-reveal") revealDeathList();
   else if (a === "secret-news-ok"){ store.set(secretNewsKey(), "1"); msgOpen = false; renderWall(); }
   else if (a === "offer-news-ok"){ const tv = myTurretView(); if (tv) store.set("traitors.offerNews." + (gameState().startedAt || 0) + "." + tv.round + "." + myId(), "1"); msgOpen = false; renderWall(); }
   else if (a === "cancel") cancelTurret();
@@ -4895,19 +4966,29 @@ function murderWallIds(){
   let fresh = m.shown.length && m.stage !== "done" ? m.shown[m.shown.length - 1].ids : [];
   let victim = null, victims = [];
   if (m.final){ safe.push(...m.final.safe); victim = m.final.victim; victims = m.final.victims || (victim ? [victim] : []); fresh = m.final.safe.concat(victims); }
-  return { safe, victim, victims, fresh };
+  // Death list: the listed players are on the wall alive until the host reveals the murder.
+  const listed = []; m.shown.forEach(b => { if (b.dl) listed.push(...b.ids); });
+  return { safe: safe.filter(id => !victims.includes(id)), victim, victims, fresh, listed };
 }
 function renderMurderWall(wall){
   const m = murderState();
-  const { safe, victims } = murderWallIds();
+  const { safe, victims, listed } = murderWallIds();
   // Keep cards already on the wall so only newly revealed portraits fade in.
   if (wall.dataset.mround !== String(m.round)){ wall.innerHTML = ""; wall.dataset.mround = String(m.round); }
   const have = new Map([...wall.querySelectorAll(".card")].map(c => [c.dataset.pid, c]));
   let k = 0;
   const add = (id, murdered) => {
     const r = murdered ? revealedRole(id) : null;
-    const tagText = murdered ? (r ? r.toUpperCase() : "MURDERED") : "SAFE";
-    if (have.has(id)){ const t = have.get(id).querySelector(".role-tag"); if (t) t.textContent = tagText; return; }
+    const tagText = murdered ? (r ? r.toUpperCase() : "MURDERED") : listed.includes(id) && m.stage !== "done" ? "DEATH LIST" : "SAFE";
+    if (have.has(id)){
+      const c = have.get(id), t = c.querySelector(".role-tag"); if (t){ t.textContent = tagText; t.className = "role-tag" + (murdered ? " traitor" : " safe"); }
+      // Death list: a listed player already on the wall turns into the murdered frame.
+      if (murdered && !c.classList.contains("out")){
+        c.classList.add("out", "turned"); c.style.animationDelay = "0s";
+        const cv = c.querySelector(".canvas"); if (cv && !cv.querySelector(".stamp")) cv.insertAdjacentHTML("beforeend", '<div class="stamp">MURDERED</div>');
+      }
+      return;
+    }
     const p = allPlayers().find(x => x.id === id) || { id, name: nameOf(id) };
     const card = document.createElement("article");
     card.className = "card breakfast" + (murdered ? " out" : "");
@@ -4939,6 +5020,7 @@ function renderMurderWall(wall){
 // up until the last of those portraits has finished fading in.
 const finalSeenAt = {};
 function finalFadeMs(m){
+  if (m.deathList) return 2200 * TSPEED();
   const count = m.final.safe.length + (m.final.victims ? m.final.victims.length : m.final.victim ? 1 : 0);
   return ((count - 1) * 800 + (m.final.victim ? 4500 : 1600 + 4500)) * TSPEED() + 300;
 }
@@ -4949,17 +5031,37 @@ function finalFadeDone(m){
   if (!finalSeenAt[key]) finalSeenAt[key] = Date.now();
   return Date.now() >= finalSeenAt[key] + finalFadeMs(m);
 }
+// A haunting is announced a few seconds after the murder has been shown.
+const HAUNT_DELAY_MS = 5000;
+function hauntAnnounced(m){
+  if (!m || !m.haunt || m.stage !== "done" || !finalFadeDone(m)) return false;
+  const seen = finalSeenAt[m.round];
+  return !seen || Date.now() >= seen + finalFadeMs(m) + HAUNT_DELAY_MS * TSPEED();
+}
 let lastBannerHtml = "";
 function breakfastBanner(){
   const m = murderState(), h0 = baseBanner();
-  const h = m && m.deathList ? h0.replace('<span class="kicker">Breakfast</span>', `<span class="kicker">Breakfast · The death list</span><p style="margin:0">On the death list: ${m.deathList.map(id => escapeHtml(nameOf(id))).join(", ")}. Everyone else is safe.</p>`)
-    : m && m.special === "haunt" ? h0.replace('<span class="kicker">Breakfast</span>', '<span class="kicker">Breakfast · A haunting</span>')
-    : m && m.special === "marked" ? h0.replace('<span class="kicker">Breakfast</span>', '<span class="kicker">Breakfast · The Marked</span>') : h0;
+  const h = m && m.deathList ? deathListBanner(m, h0)
+    : m && m.haunt && hauntAnnounced(m) ? `<div class="lead"><span class="kicker">Breakfast · A haunting</span><span class="big">${escapeHtml(nameOf(m.haunt))} will haunt the next banishment</span><span class="muted">Their ghost returns to cast a vote at the next Round Table.</span></div>`
+    : m && m.special === "marked" ? (m.announceUntil && Date.now() < m.announceUntil && !m.shown.length && !m.final
+      ? `<div class="lead"><span class="kicker">Breakfast · The Marked</span><span class="big">Only the Marked could be murdered</span><span class="muted">Last night the Traitors could only murder a player who received a vote at the last Round Table.</span></div>`
+      : m.markedFrom != null && m.shown.length && m.shown.length <= m.markedFrom && m.stage === "batches"
+      ? `<div class="lead"><span class="kicker">Breakfast · The Marked</span><span class="big">No votes, no danger</span><span class="muted">${m.shown.length < m.markedFrom ? "These players received no votes at the last Round Table, so they were safe." : "Everyone who received no votes is safe. Now, the Marked…"}</span></div>`
+      : h0.replace('<span class="kicker">Breakfast</span>', '<span class="kicker">Breakfast · The Marked</span>')) : h0;
   if (!m || !m.plain) return h;
   return h.replace('<span class="kicker">Breakfast</span>', '<span class="kicker">Breakfast · A murder in plain sight</span>')
     .replace("was murdered in the night", "was murdered in plain sight")
     .replace("No one was murdered last night.", "The murder in plain sight failed.")
     .replace("Who made it through the night?", "There was a murder in plain sight. Who made it through?");
+}
+function deathListBanner(m, h0){
+  const K = '<span class="kicker">Breakfast · The death list</span>';
+  const { listed } = murderWallIds(), names = listed.map(id => escapeHtml(nameOf(id))).join(", ");
+  if (m.stage === "done" && finalFadeDone(m)) return h0.replace('<span class="kicker">Breakfast</span>', K)
+    .replace("The Traitors have struck again. Who can you trust now?", "They were on the Traitors' death list. Who can you trust now?");
+  if (m.stage === "await" || m.stage === "done") return `<div class="lead">${K}<span class="big">On the death list: ${names}</span><span class="muted">All ${listed.length} of them are here. But was one of them murdered in the night?</span></div>`;
+  if (!m.shown.length) return `<div class="lead">${K}<span class="big">The Traitors' shortlist will be revealed</span><span class="muted">Last night the Traitors wrote a death list. Everyone not on it is safe.</span></div>`;
+  return `<div class="lead">${K}<span class="big">On the death list: ${names}</span><span class="muted">${listed.length} of ${m.deathList} revealed. Everyone else is safe.</span></div>`;
 }
 function baseBanner(){
   const m = murderState();
@@ -5483,7 +5585,7 @@ function renderChain(force){
           <b>Double murder</b><span>Two Faithful are murdered tonight, each from a different shortlist, and both are revealed at the same breakfast. Once per game.</span></button>`}
         ${cullUsed() || blindHost() ? "" : `<button class="special-opt" type="button" data-chain="pick-cull" ${livingIds().filter(id => roleMap()[id] === "traitor").length >= 2 ? "" : "disabled"}>
           <b>The cull</b><span>The Traitors must murder one of their own instead of a Faithful. Everyone is told "A Traitor has turned on a Traitor", and the victim is revealed last at breakfast, as a Traitor. Needs at least 2 Traitors. Once per game.</span></button>`}
-        ${smallParty() ? "" : SP_NIGHTS.map(k => `<button class="special-opt" type="button" data-chain="pick-sp" data-sp="${k}" ${spUsed(k) ? "disabled" : ""}><b>${SP_NAME[k]}</b><span>${SP_DESC[k]} ${spUsed(k) ? "Already used this game." : "Once per game."}</span></button>`).join("")}
+        ${smallParty() ? "" : SP_NIGHTS.map(k => { const short = k === "marked" && !spUsed(k) && markedShort(); return `<button class="special-opt" type="button" data-chain="pick-sp" data-sp="${k}" ${spUsed(k) || short ? "disabled" : ""}><b>${SP_NAME[k]}</b><span>${SP_DESC[k]} ${spUsed(k) ? "Already used this game." : short ? "Not now: fewer than 3 players who got votes at the last Round Table could be murdered." : "Once per game."}</span></button>`; }).join("")}
       </div>
       ${smallParty() ? "" : `<h3 style="margin-top:12px">Special Round Tables</h3><div class="special-grid">
         ${SP_TABLES.map(k => `<button class="special-opt" type="button" data-chain="pick-sp" data-sp="${k}" ${voteBusy() ? "disabled" : ""}><b>${SP_NAME[k]}</b><span>${SP_DESC[k]}${spUsed(k) ? " Used before in this game." : ""}</span></button>`).join("")}
@@ -6255,9 +6357,10 @@ function renderNight(force){
     let step = 1, html2 = "", q = "", list = [], groups = null, kind = "", count = shape.P, waitShort = false;
     if (!step1Done){
       kind = J.shortlister ? "noms" : "shield";
-      const grid = sv.candidates ? sv.candidates.filter(id => id !== me) : J.shortlister && sv.special === "deathlist" ? livingIds() : livingIds().filter(id => id !== me);
+      const grid = sv.candidates ? sv.candidates.filter(id => id !== me) : J.shortlister && sv.special === "deathlist" ? livingIds() : J.shortlister && J.t.special === "marked" && (J.t.marked || []).length ? J.t.marked.filter(id => id !== me && livingIds().includes(id)) : livingIds().filter(id => id !== me);
       list = grid;
       q = J.shortlister && sv.special === "deathlist" ? "Write tonight's death list. Everyone will see it at breakfast. You may put yourself or other Traitors on it to throw suspicion, but only a Faithful on it can be murdered (no Faithful on it means no murder)."
+        : J.shortlister && J.t.special === "marked" && (J.t.marked || []).length ? "The Marked: shortlist from the players who received a vote at the last Round Table. Only they can be murdered tonight."
         : J.shortlister && J.t.secretMe ? "You're the Secret Traitor: you write tonight's shortlist alone, and the other Traitors must murder from it. You don't know who they are, so choose carefully."
         : J.shortlister ? `Shortlist Faithful for tonight's ${J.t.mode === "recruit" ? (J.t.alsoMurder ? "recruitment and murder" : "recruitment") : "murder"}.${ownTraitorIds().length ? " Fellow Traitors can't be picked." : ""}`
         : J.cull ? "Tonight is the cull: you must murder one of your own, and no shield can save them. You'll choose in step 2. This step is cover and doesn't count. Pick any."
@@ -6305,10 +6408,11 @@ function renderNight(force){
     const selKey = [sv.round, step, kind, J.t ? J.t.phase + (J.t.attempt || 1) : ""].join("|");
     if (selKey !== nightSelKey){ nightSelKey = selKey; nightSel = []; }
     key = ["n", selKey, JSON.stringify(nightSel), nightSaving, waitShort, JSON.stringify(list), JSON.stringify(groups), J.t && J.t.task].join("|");
-    const spNote = sv.special === "marked" ? `<p class="muted" style="margin:0">The Marked: tonight the Traitors may only murder ${sv.marked && sv.marked.length ? sv.marked.map(id => escapeHtml(nameOf(id))).join(", ") : "someone who got a vote at the last Round Table"}.</p>`
-      : sv.special === "haunt" ? `<p class="muted" style="margin:0">A haunting: tonight's victim will come back to vote at the next Round Table.</p>`
-      : sv.special === "deathlist" ? `<p class="muted" style="margin:0">The death list: at breakfast, the Traitors' shortlist will be revealed.</p>` : "";
-    const head = `<span class="kicker">The Turret is open${sv.special ? " · " + SP_NAME[sv.special] : ""}</span><div class="steps"><i class="on"></i><i class="${step >= 2 ? "on" : ""}"></i></div>${spNote}`;
+    // The Marked is told only to the Traitors; a haunting is never told before breakfast.
+    const spK = sv.special || (J.t && J.t.special === "marked" ? "marked" : null);
+    const spNote = spK === "marked" ? `<p class="muted" style="margin:0">The Marked: tonight you can only murder players who received a vote at the last Round Table${J.t.marked && J.t.marked.length ? ": " + J.t.marked.map(id => escapeHtml(nameOf(id))).join(", ") : ""}.</p>`
+      : spK === "deathlist" ? `<p class="muted" style="margin:0">The death list: at breakfast, the Traitors' shortlist will be revealed.</p>` : "";
+    const head = `<span class="kicker">The Turret is open${spK ? " · " + SP_NAME[spK] : ""}</span><div class="steps"><i class="on"></i><i class="${step >= 2 ? "on" : ""}"></i></div>${spNote}`;
     const btn = (val, id, extra) => `<button class="choice" type="button" data-nsel="${escapeHtml(val)}" aria-pressed="${nightSel.includes(val)}" ${extra || ""}>${portraitThumb(id)}<span>${escapeHtml(nameOf(id))}</span></button>`;
     if (step === 3){
       // Murder in plain sight: the Traitors' task sits in the same small line everyone else reads.
