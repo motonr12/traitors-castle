@@ -1754,7 +1754,7 @@ async function startGame(){
     await Promise.all(Object.entries(roles).filter(([id]) => !(id in assign)).map(([id]) => db.doc("roles/"+id).delete()));
     const traitorIds = order.filter(id => assign[id] === "traitor");
     await Promise.all(order.map(id => db.doc("roles/"+id).set(assign[id] === "traitor"
-      ? (id === secId ? { role:"traitor", allies: [], secret: true } : { role:"traitor", allies: traitorIds.filter(x => x !== id && x !== secId) })
+      ? (id === secId ? { role:"traitor", allies: [], secret: true } : { role:"traitor", allies: traitorIds.filter(x => x !== id && x !== secId), ...(secId ? { secretOut: true } : {}) })
       : { role:"faithful" })));
     if (secId) await db.doc("host/secretT").set({ id: secId, active: true, at: Date.now() });
     await db.doc("game/vote").delete().catch(()=>{});
@@ -1873,7 +1873,7 @@ function renderGameBar(){
       const tr = r === "traitor";
       if (tr) bar.className = "gamebar traitor";
       bar.innerHTML = `<div class="lead"><span class="kicker">${ownRevived() ? (tr ? "You have been revived. You return as" : "You have been revived. You are still") : ownRecruited() && tr ? "You have been recruited. You are now" : "You are"}</span><span class="role-word ${tr ? "traitor" : "faithful"}">${tr ? "A Traitor" : "Faithful"}</span><span class="muted">${tr
-        ? (amSecret() ? "You are the <b>Secret Traitor</b>. Nobody knows, not even the other Traitors, and you don't know who they are. On murder nights you alone write the shortlist, and they must murder from it. You'll meet them once a Traitor leaves the game." : "Keep it hidden. Blend in with the Faithful and survive to the end. " + allyLine())
+        ? (amSecret() ? "You are the <b>Secret Traitor</b>. Nobody knows, not even the other Traitors, and you don't know who they are. On murder nights you alone write the shortlist, and they must murder from it. You'll meet them once a Traitor leaves the game." : "Keep it hidden. Blend in with the Faithful and survive to the end. " + allyLine() + (knowsSecretOut() ? " <b>There is also a Secret Traitor</b> among the players. You don't know who they are, and they don't know you. On murder nights they write the shortlist and you murder from it. You'll meet them once a Traitor leaves the game." : ""))
         : "Find the Traitors and banish them before they pick you off."}</span></div>
         ${shieldNote()}<div class="acts"><button class="btn small" data-act="hide">Hide my role</button></div>`;
     }
@@ -3470,7 +3470,7 @@ async function applyRecruit(id, round){
   }
   const all = Object.keys(roles).filter(k => roles[k] === "traitor");
   if (!all.includes(id)) all.push(id);
-  await Promise.all(all.map(tid => db.doc("roles/"+tid).set({ role:"traitor", allies: all.filter(x => x !== tid), ...(tid === id ? { recruitedRound: round } : {}) })));
+  await Promise.all(all.map(tid => db.doc("roles/"+tid).set({ role:"traitor", allies: all.filter(x => x !== tid), ...(tid === id ? { recruitedRound: round } : {}) }, { merge: true })));
 }
 
 /* ----- Betrayal ----- */
@@ -5910,13 +5910,16 @@ const secretChosen = () => isTrial() ? !!trialGame.secretSetting : !!(secretSett
 const secretT = () => isTrial() ? (trialGame.secretT || null) : hostSecretT;
 const secretActive = () => { const s = secretT(); return s && s.active && livingIds().includes(s.id) ? s.id : null; };
 const amSecret = () => isTrial() ? (() => { const s = trialGame.secretT; return !!(s && s.active && s.id === TRIAL_ME); })() : !!(myRoleDoc && myRoleDoc.secret) || (!!secretActive() && secretActive() === myId());
-async function endSecret(){
+// A regular Traitor knows a Secret Traitor is out there (but not who) while the secret lasts.
+const knowsSecretOut = () => isTrial() ? (() => { const s = trialGame.secretT; return !!(s && s.active && s.id !== TRIAL_ME && trialGame.roles[TRIAL_ME] === "traitor"); })() : !!(myRoleDoc && myRoleDoc.secretOut) && !amSecret();
+async function endSecret(extra){
   const s = secretT(); if (!s || !s.active) return;
   const R = roleMap(), all = Object.keys(R).filter(id => R[id] === "traitor");
+  if (extra && !all.includes(extra)) all.push(extra);
   if (isTrial()){ trialGame.secretT = { ...s, active: false, endedAt: Date.now() }; saveTrial(); renderWall(); return; }
   await db.doc("host/secretT").set({ ...s, active: false, endedAt: Date.now() });
   const at = Date.now();
-  await Promise.all(all.map(id => db.doc("roles/" + id).set({ ...(roles[id] === "traitor" ? {} : {}), role: "traitor", allies: all.filter(x => x !== id), secret: false,
+  await Promise.all(all.map(id => db.doc("roles/" + id).set({ ...(roles[id] === "traitor" ? {} : {}), role: "traitor", allies: all.filter(x => x !== id), secret: false, secretOut: false,
     secretNews: { at, secret: s.id } }, { merge: true })));
 }
 const blindChosen = () => isTrial() ? !!trialGame.blindSetting : !!(blindSetting && blindSetting.on);
@@ -6046,14 +6049,17 @@ async function revivePlayer(id){
       if (trialGame.statusAt) delete trialGame.statusAt[id]; // their first exit no longer counts
       trialGame.revived = { ...(trialGame.revived || {}), [id]: round };
       if (id === TRIAL_ME) revealed = false;
-      saveTrial(); renderWall();
+      saveTrial(); if (newRole === "traitor") await endSecret(id); renderWall();
     } else {
       const R = { ...roles, [id]: newRole };
+      // While the Secret Traitor is hidden, only the revived player's own role is written; the secret then ends.
+      const hidden = !!secretActive();
       const traitors = Object.keys(R).filter(k => R[k] === "traitor");
-      await Promise.all(Object.keys(R).filter(k => R[k] === "traitor" || k === id).map(k => db.doc("roles/"+k).set(
+      await Promise.all(Object.keys(R).filter(k => (R[k] === "traitor" && !hidden) || k === id).map(k => db.doc("roles/"+k).set(
         R[k] === "traitor" ? { role:"traitor", allies: traitors.filter(x => x !== k), ...(k === id ? { revivedRound: round } : {}) }
-                           : { role:"faithful", ...(k === id ? { revivedRound: round } : {}) })));
+                           : { role:"faithful", ...(k === id ? { revivedRound: round } : {}) }, k === id ? {} : { merge: true })));
       await db.doc("status/"+id).delete();
+      if (hidden && newRole === "traitor") await endSecret(id);
     }
     blindToast(nameOf(id) + " has been revived as " + (newRole === "traitor" ? "a Traitor" : "Faithful"), nameOf(id) + " has been revived");
   } catch(_){ toast("The revive didn't save. Try again."); }
@@ -6364,6 +6370,7 @@ function renderNight(force){
         : J.shortlister && J.t.secretMe ? "You're the Secret Traitor: you write tonight's shortlist alone, and the other Traitors must murder from it. You don't know who they are, so choose carefully."
         : J.shortlister ? `Shortlist Faithful for tonight's ${J.t.mode === "recruit" ? (J.t.alsoMurder ? "recruitment and murder" : "recruitment") : "murder"}.${ownTraitorIds().length ? " Fellow Traitors can't be picked." : ""}`
         : J.cull ? "Tonight is the cull: you must murder one of your own, and no shield can save them. You'll choose in step 2. This step is cover and doesn't count. Pick any."
+        : J.traitor && J.t && J.t.secretOther ? "The Secret Traitor is writing tonight's shortlist, and you'll murder from it in step 2. This step is cover and doesn't count. Pick any."
         : J.traitor ? "This one is cover and doesn't count. Pick any."
         : "Who should be protected tonight? Your votes go to the shield.";
     } else {
