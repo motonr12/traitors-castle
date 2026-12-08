@@ -108,6 +108,10 @@ button,input{font:inherit}
 .gmenu button.it{display:flex;width:100%;gap:10px;align-items:center;padding:9px 14px;color:#efe6d2;font:inherit;font-size:14px;background:none;border:0;text-align:left;cursor:pointer}
 .gmenu button.it:hover,.gmenu button.it.sel{background:rgba(201,162,90,.15)}
 .gmenu hr{border:0;border-top:1px solid rgba(201,162,90,.2);margin:4px 0}
+.gmenu button.it.sub{padding-left:30px;font-size:13px}
+.grow.sub{padding-left:26px}
+.gnv{color:#e09a9a}
+.gpanel select{background:rgba(0,0,0,.3);border:1px solid rgba(201,162,90,.45);color:#efe6d2;padding:10px 8px;font:inherit;font-size:14px;width:100%}
 .gmenu .hd{padding:6px 14px 4px;font-size:11px;letter-spacing:.18em;text-transform:uppercase;color:#c9a25a}
 .gmenu form{display:flex;gap:6px;padding:6px 10px}
 .gmenu form input{flex:1;min-width:0;background:rgba(0,0,0,.3);border:1px solid rgba(201,162,90,.45);color:#efe6d2;padding:6px 8px;font:inherit;font-size:14px}
@@ -1737,29 +1741,51 @@ function fireOpen(){
   return n <= fireAt() && (smallParty() || !lastStepWasNight() || n < fireAt());
 }
 const secretRoleAt = () => smallParty() ? 0 : 6;   // small party: no secret banishments before the Fire Pit
-// Pre-game groups (host only): couples, families and friend groups who came together. When the roles are dealt,
-// a draw with two Traitors from the same group is kept only 1 time in 3 (per same-group pair), so it's rare but possible.
+// Pre-game groups (host only): couples, families and friend groups who came together, set before the deal.
+// A group can sit inside another as a subgroup (a couple within a friend group); a subgroup member counts as a member of its parent too.
+// When the roles are dealt, each pair of Traitors who share a main group keeps the draw only 1 time in 3, and a pair who also share a
+// subgroup then keeps it only 1 time in 2 more (1 in 6 overall). Players marked "Never a Traitor" sit out the starting draw only:
+// the Traitors can still recruit them later, forced recruits included.
 const GROUP_COLS = ["#7a2030", "#1f5f5a", "#3b3f7a", "#7a5a1c", "#4f6a2a", "#6a2a6a", "#2a5a7a", "#8a3a1a", "#5a5a5a", "#2a6a4a"];
-const SAME_GROUP_KEEP = 1 / 3;
+const SAME_GROUP_KEEP = 1 / 3, SAME_SUBGROUP_KEEP = 1 / 2;
 let hostGroups = null, groupsOpen = false, groupEdit = null;
-// members: player id -> list of group ids (a player can be in several groups; an older single id still reads).
-function groupsData(){ const d = isTrial() ? trialGame.groups : hostGroups, list = (d && d.list) || [], ok = new Set(list.map(g => g.id)), members = {};
+// list: [{ id, name, col, parent? }], members: player id -> group ids (an older single id still reads), never: player ids.
+function groupsData(){
+  const d = isTrial() ? trialGame.groups : hostGroups, raw = (d && d.list) || [];
+  const tops = new Set(raw.filter(g => !g.parent).map(g => g.id));
+  const fixed = raw.map(g => g.parent && !tops.has(g.parent) ? { ...g, parent: null } : g);
+  const list = [];   // display order: each main group, then its subgroups
+  fixed.filter(g => !g.parent).forEach(g => { list.push(g); fixed.filter(x => x.parent === g.id).forEach(x => list.push(x)); });
+  const ok = new Set(list.map(g => g.id)), members = {};
   Object.entries((d && d.members) || {}).forEach(([pid, v]) => { const a = (Array.isArray(v) ? v : [v]).filter(g => ok.has(g)); if (a.length) members[pid] = a; });
-  return { list, members }; }
-function groupsOf(id){ const d = groupsData(), m = d.members[id] || []; return d.list.filter(g => m.includes(g.id)); }
-const cloneGroups = cur => ({ list: cur.list.map(g => ({ ...g })), members: Object.fromEntries(Object.entries(cur.members).map(([k, v]) => [k, v.slice()])) });
+  return { list, members, never: ((d && d.never) || []).slice() };
+}
+const cloneGroups = cur => ({ list: cur.list.map(g => ({ ...g })), members: Object.fromEntries(Object.entries(cur.members).map(([k, v]) => [k, v.slice()])), never: (cur.never || []).slice() });
+// Every group a player belongs to, parents of their subgroups included, in display order.
+function effGroupIds(d, pid){ const m = d.members[pid] || [], s = new Set(m); d.list.forEach(g => { if (g.parent && m.includes(g.id)) s.add(g.parent); }); return d.list.filter(g => s.has(g.id)).map(g => g.id); }
+function groupsOf(pid){ const d = groupsData(), e = effGroupIds(d, pid); return d.list.filter(g => e.includes(g.id)); }
+const isNever = pid => groupsData().never.includes(pid);
 async function saveGroups(d){ if (isTrial()){ trialGame.groups = d; saveTrial(); renderWall(); return; } hostGroups = d; renderWall(); await db.doc("host/groups").set(d); }
+// The starting deal: returns everyone in order (the first t become Traitors), or null if too few may be dealt a Traitor.
 function drawOrder(ids, t){
-  const d = groupsData(), gs = id => d.members[id] || [];
-  // Each pair of Traitors who share at least one group counts once.
-  const pairs = tr => { let n = 0; for (let i = 0; i < tr.length; i++) for (let j = i + 1; j < tr.length; j++) if (gs(tr[i]).some(g => gs(tr[j]).includes(g))) n++; return n; };
-  let best = null, bestN = Infinity;
-  for (let k = 0; k < 400; k++){
-    const o = shuffle(ids.slice()), n = pairs(o.slice(0, t));
-    if (!n || crypto.getRandomValues(new Uint32Array(1))[0] / 4294967296 < Math.pow(SAME_GROUP_KEEP, n)) return o;
-    if (n < bestN){ best = o; bestN = n; }
+  const d = groupsData(), never = ids.filter(id => d.never.includes(id)), pool = ids.filter(id => !d.never.includes(id));
+  if (pool.length < t) return null;
+  const isSub = new Set(d.list.filter(g => g.parent).map(g => g.id));
+  const eff = Object.fromEntries(pool.map(id => [id, effGroupIds(d, id)]));
+  const keep = tr => { let k = 1;
+    for (let i = 0; i < tr.length; i++) for (let j = i + 1; j < tr.length; j++){
+      const shared = eff[tr[i]].filter(g => eff[tr[j]].includes(g));
+      if (shared.some(g => !isSub.has(g))) k *= SAME_GROUP_KEEP;
+      if (shared.some(g => isSub.has(g))) k *= SAME_SUBGROUP_KEEP;
+    }
+    return k; };
+  let best = null, bestK = -1, o = null;
+  for (let n = 0; n < 400; n++){
+    const c = shuffle(pool.slice()), k = keep(c.slice(0, t));
+    if (k >= 1 || crypto.getRandomValues(new Uint32Array(1))[0] / 4294967296 < k){ o = c; break; }
+    if (k > bestK){ best = c; bestK = k; }
   }
-  return best || shuffle(ids.slice());
+  return (o || best || shuffle(pool.slice())).concat(shuffle(never));
 }
 function shuffle(a){
   const r = new Uint32Array(a.length); crypto.getRandomValues(r);
@@ -1782,6 +1808,7 @@ async function startGame(){
   const tiny = smallOn && n <= TINY_MAX, t = randomT ? (baseOn ? (n <= 15 ? 2 : 2 + (rnd() % 2)) : pickT()) : smallRandom ? 1 + (rnd() % 2) : traitorCount(n, smallOn);
   if (!t){ toast("You need at least 5 players to start"); renderWall(); return; }
   const order = drawOrder(ids, t);
+  if (!order){ const k = ids.length - groupsData().never.filter(id => ids.includes(id)).length; toast(`Only ${k} player${k === 1 ? "" : "s"} can be dealt a Traitor, and this game needs ${t}. Take someone out of "Never a Traitor" and start again.`); renderWall(); return; }
   const assign = {}; order.forEach((id, i) => assign[id] = i < t ? "traitor" : "faithful");
   const secId = secretOn && t >= 3 ? order[rnd() % t] : null;
   liveBrain = null;   // bots start every game with fresh suspicions
@@ -1900,7 +1927,7 @@ function renderGameBar(){
     bar.innerHTML = `<div class="lead"><span class="kicker">Before the game</span><span class="big">The doors are open</span><span class="muted">${msg} Late arrivals can't join once the game starts.</span></div>
       <div class="acts">${gbConfirm === "start"
         ? `<span>Deal the roles now?</span><button class="btn solid" data-act="start-yes">Yes, start</button><button class="link" data-act="cancel">Cancel</button>`
-        : `${isTrial() ? "" : `<button class="btn small" data-act="bot-add">Add a bot</button>${liveBots().length ? `<button class="btn small" data-act="bot-clear">Remove bots (${liveBots().length})</button>` : ""}<button class="btn small" data-act="host-join" aria-pressed="${hostPlaying()}">${hostPlaying() ? "You're playing: leave" : "Play as well"}</button>`}${hostPlaying() || isTrial() ? `<button class="btn small" data-act="blind-toggle" aria-pressed="${blindChosen()}" title="You play as well and your host screen hides roles, the Turret's choices, shields and anything else a player wouldn't know. It can't be switched off until the game ends.">Blind host: ${blindChosen() ? "On" : "Off"}</button>` : ""}<button class="btn small" data-act="base-toggle" aria-pressed="${baseChosen()}" title="No twists or special rounds: murders and Round Tables alternate until the Fire Pit, with recruitment. Fewer Traitors: 2 at 11–15 players, a secret 2 or 3 from 16 up. No revive, Betrayal, cull, Secret Traitor or special rounds.">Base game: ${baseChosen() ? "On" : "Off"}</button><button class="btn small" data-act="secret-toggle" aria-pressed="${secretChosen()}" title="Games of 14 or more players: a Secret Traitor whom nobody knows, not even the other Traitors. They're one of the usual Traitors (the game starts with 3 or 4), write the murder shortlists, and stay secret until a Traitor is eliminated or halfway through the special rounds.">Secret Traitor: ${secretChosen() ? "On" : "Off"}</button><button class="btn small" data-act="announce">Announcement</button><button class="btn small" data-act="screen-toggle" aria-pressed="${screenOn()}">Community screen: ${screenOn() ? "On" : "Off"}</button><button class="btn small" data-act="groups" aria-pressed="${groupsOpen}" title="Mark couples, families and friend groups (a player can be in several). Two Traitors from the same group become rare. Only you see this.">Groups: ${groupsData().list.length ? groupsData().list.length + " set" : "None"}</button><button class="btn solid" data-act="start" ${t ? "" : "disabled"}>Start game</button>`}</div>`;
+        : `${isTrial() ? "" : `<button class="btn small" data-act="bot-add">Add a bot</button>${liveBots().length ? `<button class="btn small" data-act="bot-clear">Remove bots (${liveBots().length})</button>` : ""}<button class="btn small" data-act="host-join" aria-pressed="${hostPlaying()}">${hostPlaying() ? "You're playing: leave" : "Play as well"}</button>`}${hostPlaying() || isTrial() ? `<button class="btn small" data-act="blind-toggle" aria-pressed="${blindChosen()}" title="You play as well and your host screen hides roles, the Turret's choices, shields and anything else a player wouldn't know. It can't be switched off until the game ends.">Blind host: ${blindChosen() ? "On" : "Off"}</button>` : ""}<button class="btn small" data-act="base-toggle" aria-pressed="${baseChosen()}" title="No twists or special rounds: murders and Round Tables alternate until the Fire Pit, with recruitment. Fewer Traitors: 2 at 11–15 players, a secret 2 or 3 from 16 up. No revive, Betrayal, cull, Secret Traitor or special rounds.">Base game: ${baseChosen() ? "On" : "Off"}</button><button class="btn small" data-act="secret-toggle" aria-pressed="${secretChosen()}" title="Games of 14 or more players: a Secret Traitor whom nobody knows, not even the other Traitors. They're one of the usual Traitors (the game starts with 3 or 4), write the murder shortlists, and stay secret until a Traitor is eliminated or halfway through the special rounds.">Secret Traitor: ${secretChosen() ? "On" : "Off"}</button><button class="btn small" data-act="announce">Announcement</button><button class="btn small" data-act="screen-toggle" aria-pressed="${screenOn()}">Community screen: ${screenOn() ? "On" : "Off"}</button><button class="btn small" data-act="groups" aria-pressed="${groupsOpen}" title="Mark couples, families and friend groups (a player can be in several, and couples can be subgroups), and anyone who should never be dealt a Traitor. Two Traitors from the same group become rare. Only you see this.">Groups: ${groupsData().list.length ? groupsData().list.length + " set" : "None"}</button><button class="btn solid" data-act="start" ${t ? "" : "disabled"}>Start game</button>`}</div>`;
   } else if (host){
     const tr = Object.values(roleMap()).filter(r => r === "traitor").length;
     bar.innerHTML = `<div class="lead"><span class="kicker">Game in progress</span><span class="big">${blindHost() ? `Traitors walk among ${g.players || n}` : `${tr} Traitors walk among ${g.players || n}`}</span>${!blindHost() && secretActive() ? `<span class="muted">Secret Traitor: <b>${escapeHtml(nameOf(secretActive()))}</b> (the other Traitors don't know yet)</span>` : ""}<span class="muted">${blindHost() ? "You're playing blind: this screen only shows what a player would know." : "Roles show under each portrait. Hide them before you put this screen where players can see it."}</span>${recommendHtml()}</div>
@@ -2282,16 +2309,20 @@ $("trialAddForm").addEventListener("submit", async e => {
   toast(name + " added");
 });
 $("trialGroups").addEventListener("click", () => {
-  const ids = shuffle(allPlayers().map(p => p.id)), d = { list: [], members: {} };
-  const labels = ["Couple", "Work friends", "Book club", "Family", "Neighbours", "Gym crew", "Uni friends", "Cousins"];
+  const ids = shuffle(allPlayers().map(p => p.id)), d = { list: [], members: {}, never: [] };
+  const labels = ["Work friends", "Book club", "Family", "Neighbours", "Gym crew", "Uni friends", "Cousins", "Old flatmates"];
   let i = 0, k = 0;
-  while (i < ids.length - 1 && i < Math.ceil(ids.length * 0.7)){
-    const size = Math.min(ids.length - i, [2, 2, 3, 4][Math.floor(Math.random() * 4)]);
+  while (i < ids.length - 1 && i < Math.ceil(ids.length * 0.8)){
+    const size = Math.min(ids.length - i, [3, 4, 4, 5][Math.floor(Math.random() * 4)]);
     const g = newGroup(d, labels[k % labels.length] + (k >= labels.length ? " " + (Math.floor(k / labels.length) + 1) : "")); k++;
-    ids.slice(i, i + size).forEach(id => d.members[id] = [g.id]); i += size;
+    const who = ids.slice(i, i + size); who.forEach(id => d.members[id] = [g.id]); i += size;
+    // Often a couple within the group.
+    if (who.length >= 3 && Math.random() < 0.6){ const c = newGroup(d, "Couple " + k, g.id); who.slice(0, 2).forEach(id => d.members[id].push(c.id)); }
   }
-  // A couple of people belong to a second group too.
-  if (d.list.length > 1) ids.slice(0, i).filter(() => Math.random() < 0.15).forEach(id => { const o = d.list.filter(g => !d.members[id].includes(g.id)); d.members[id].push(o[Math.floor(Math.random() * o.length)].id); });
+  // A couple of people belong to a second main group too, and one may never be a Traitor.
+  const tops = d.list.filter(g => !g.parent);
+  if (tops.length > 1) ids.slice(0, i).filter(() => Math.random() < 0.15).forEach(id => { const o = tops.filter(g => !d.members[id].includes(g.id)); d.members[id].push(o[Math.floor(Math.random() * o.length)].id); });
+  if (Math.random() < 0.6) d.never.push(ids[ids.length - 1]);
   saveGroups(d); groupsOpen = true; renderWall(); toast(`${d.list.length} sample groups made`);
 });
 $("trialBulk").addEventListener("click", ()=> {
@@ -2601,35 +2632,46 @@ function hostControls(p, s){
   return box;
 }
 function groupChip(p){
-  const gs = groupsOf(p.id), ch = document.createElement("button");
-  ch.type = "button"; ch.className = "gchip" + (gs.length ? "" : " none");
-  ch.innerHTML = gs.length ? gs.map(g => `<i style="background:${g.col}"></i>`).join("") + escapeHtml(gs[0].name) + (gs.length > 1 ? ` +${gs.length - 1}` : "") : "+ Group";
-  if (gs.length > 1) ch.title = gs.map(g => g.name).join(", ");
+  const gs = groupsOf(p.id), nv = isNever(p.id), ch = document.createElement("button");
+  ch.type = "button"; ch.className = "gchip" + (gs.length || nv ? "" : " none");
+  ch.innerHTML = gs.length ? gs.map(g => `<i style="background:${g.col}"></i>`).join("") + escapeHtml(gs[0].name) + (gs.length > 1 ? ` +${gs.length - 1}` : "") + (nv ? ` <span class="gnv" aria-hidden="true">⊘</span>` : "") : nv ? `<span class="gnv">⊘ Never a Traitor</span>` : "+ Group";
+  ch.title = gs.map(g => g.name).concat(nv ? ["Never a Traitor"] : []).join(", ");
   ch.setAttribute("aria-label", `Group for ${p.name || "this player"}`);
   ch.addEventListener("click", e => { e.stopPropagation(); openGroupMenu(p, ch); });
   return ch;
 }
 function closeGroupMenu(){ groupMenuFor = null; document.querySelectorAll(".gmenu").forEach(m => m.remove()); }
 document.addEventListener("click", e => { if (!e.target.closest(".gmenu")) closeGroupMenu(); });
-function newGroup(d, name){ const used = d.list.map(g => g.col), col = GROUP_COLS.find(c => !used.includes(c)) || GROUP_COLS[d.list.length % GROUP_COLS.length];
-  const g = { id: "g" + Date.now().toString(36) + Math.floor(Math.random() * 1e4), name: name.slice(0, 28), col }; d.list.push(g); return g; }
+function newGroup(d, name, parent){ const used = d.list.map(g => g.col), col = GROUP_COLS.find(c => !used.includes(c)) || GROUP_COLS[d.list.length % GROUP_COLS.length];
+  const g = { id: "g" + Date.now().toString(36) + Math.floor(Math.random() * 1e4), name: name.slice(0, 28), col, ...(parent ? { parent } : {}) }; d.list.push(g); return g; }
 // Toggle one group for a player (or add them to a new one); null takes them out of every group. The menu stays open.
 function setGroup(pid, gidOrNull, newName){
   const d = cloneGroups(groupsData()), m = d.members[pid] || [];
   if (newName) gidOrNull = newGroup(d, newName).id, m.includes(gidOrNull) || m.push(gidOrNull);
   else if (!gidOrNull) m.length = 0;
-  else if (m.includes(gidOrNull)) m.splice(m.indexOf(gidOrNull), 1); else m.push(gidOrNull);
+  else if (m.includes(gidOrNull)){
+    m.splice(m.indexOf(gidOrNull), 1);
+    d.list.filter(g => g.parent === gidOrNull).forEach(g => { if (m.includes(g.id)) m.splice(m.indexOf(g.id), 1); });   // leaving a group leaves its subgroups
+  } else m.push(gidOrNull);
   if (m.length) d.members[pid] = m; else delete d.members[pid];
+  return saveGroups(d).then(() => paintGroupMenu()).catch(() => toast("That didn't save. Try again."));
+}
+function toggleNever(pid){
+  const d = cloneGroups(groupsData());
+  d.never = d.never.includes(pid) ? d.never.filter(x => x !== pid) : d.never.concat(pid);
   return saveGroups(d).then(() => paintGroupMenu()).catch(() => toast("That didn't save. Try again."));
 }
 let groupMenuFor = null;
 function paintGroupMenu(){
   const m = document.querySelector(".gmenu"); if (!m || !groupMenuFor) return;
   const p = allPlayers().find(x => x.id === groupMenuFor); if (!p){ closeGroupMenu(); return; }
-  const d = groupsData(), cur = d.members[p.id] || [];
+  const d = groupsData(), cur = d.members[p.id] || [], eff = effGroupIds(d, p.id), nv = d.never.includes(p.id);
+  const row = g => { const on = cur.includes(g.id), via = !on && eff.includes(g.id);
+    return `<button type="button" class="it${g.parent ? " sub" : ""}${on ? " sel" : ""}" data-gpick="${g.id}" aria-pressed="${on}"${via ? ` title="Through a subgroup"` : ""}><i style="background:${g.col}"></i><span style="flex:1">${g.parent ? "↳ " : ""}${escapeHtml(g.name)}</span>${on ? "✓" : via ? `<span style="opacity:.45">✓</span>` : ""}</button>`; };
   m.innerHTML = `<div class="hd">${escapeHtml(p.name || "Player")}'s groups</div>`
-    + d.list.map(g => `<button type="button" class="it${cur.includes(g.id) ? " sel" : ""}" data-gpick="${g.id}" aria-pressed="${cur.includes(g.id)}"><i style="background:${g.col}"></i><span style="flex:1">${escapeHtml(g.name)}</span>${cur.includes(g.id) ? "✓" : ""}</button>`).join("")
+    + d.list.map(row).join("")
     + `${d.list.length ? "<hr>" : ""}<form autocomplete="off"><input maxlength="28" placeholder="New group" aria-label="New group name"><button class="btn small" type="submit">Add</button></form><hr>`
+    + `<button type="button" class="it${nv ? " sel" : ""}" data-gnever="1" aria-pressed="${nv}"><span class="gnv" style="flex:1">Never a Traitor</span>${nv ? "✓" : ""}</button>`
     + `<button type="button" class="it${cur.length ? "" : " sel"}" data-gpick="">No group</button><button type="button" class="it" data-gdone="1" style="justify-content:center;color:#c9a25a">Done</button>`;
   m.querySelector("form").addEventListener("submit", e => { e.preventDefault(); const v = m.querySelector("input").value.trim().replace(/\s+/g, " "); if (v) setGroup(p.id, null, v); });
 }
@@ -2641,25 +2683,32 @@ function openGroupMenu(p, anchor){
   const r = anchor.getBoundingClientRect();
   m.style.left = Math.max(8, Math.min(r.left + scrollX, scrollX + document.documentElement.clientWidth - 248)) + "px";
   m.style.top = (r.bottom + scrollY + 4) + "px";
-  m.addEventListener("click", e => { e.stopPropagation(); if (e.target.closest("[data-gdone]")){ closeGroupMenu(); return; } const b = e.target.closest("[data-gpick]"); if (b) setGroup(p.id, b.dataset.gpick || null); });
+  m.addEventListener("click", e => { e.stopPropagation(); if (e.target.closest("[data-gdone]")){ closeGroupMenu(); return; }
+    if (e.target.closest("[data-gnever]")){ toggleNever(p.id); return; }
+    const b = e.target.closest("[data-gpick]"); if (b) setGroup(p.id, b.dataset.gpick || null); });
 }
 function renderGroupsPanel(){
   const el = $("groupsPanel"); if (!el) return;
   const show = groupsOpen && isHostView() && !gameState().started;
   el.hidden = !show; if (!show){ el.dataset.key = ""; return; }
-  const d = groupsData(), ps = allPlayers(), here = new Set(ps.map(p => p.id));
+  const d = groupsData(), ps = allPlayers();
   const key = JSON.stringify([d, ps.map(p => p.id + p.name), groupEdit]);
   if (el.dataset.key === key) return; el.dataset.key = key;
-  const names = gid => ps.filter(p => (d.members[p.id] || []).includes(gid)).map(p => escapeHtml(p.name || "Player")).join(", ");
-  const loose = ps.filter(p => !(d.members[p.id] || []).length).map(p => escapeHtml(p.name || "Player")).join(", ");
+  const nm = p => escapeHtml(p.name || "Player");
+  const names = gid => ps.filter(p => effGroupIds(d, p.id).includes(gid)).map(nm).join(", ");
+  const loose = ps.filter(p => !(d.members[p.id] || []).length).map(nm).join(", ");
+  const nevers = ps.filter(p => d.never.includes(p.id)).map(nm).join(", ");
+  const tops = d.list.filter(g => !g.parent), parentName = id => (d.list.find(g => g.id === id) || {}).name || "";
   el.innerHTML = `<h3>Who came together?</h3>
-    <p class="muted" style="margin:0 0 14px">Group couples, families and friend groups. When the roles are dealt, two Traitors from the same group become rare: a third as likely as a normal draw, so nobody can rule anyone out. Only you see this. It's never shown on the wall, the screen or anyone's phone. Tap the tag under a portrait to put someone in one or more groups.</p>
+    <p class="muted" style="margin:0 0 14px">Group couples, families and friend groups, and put a couple inside their friend group as a subgroup. When the roles are dealt, two Traitors from the same group become a third as likely as a normal draw, and two from the same subgroup half as likely again. Nobody can rule anyone out. "Never a Traitor" players sit out the starting draw only: they can still be recruited. Only you see this. It's never shown on the wall, the screen or anyone's phone. Tap the tag under a portrait to put someone in groups.</p>
     ${d.list.map(g => groupEdit === g.id
-      ? `<form class="grow" data-gform="${g.id}" autocomplete="off"><span class="sw" style="background:${g.col}"></span><input maxlength="28" value="${escapeHtml(g.name)}" aria-label="Group name"><button class="btn small solid" type="submit">Save</button><button class="link" type="button" data-gact="cancel">Cancel</button></form>`
-      : `<div class="grow"><span class="sw" style="background:${g.col}"></span><span class="nm">${escapeHtml(g.name)}</span><span class="mem">${names(g.id) || "<i>Nobody yet</i>"}</span><button class="btn small" type="button" data-gact="edit" data-g="${g.id}">Rename</button><button class="link" type="button" data-gact="del" data-g="${g.id}">Delete</button></div>`).join("")}
+      ? `<form class="grow${g.parent ? " sub" : ""}" data-gform="${g.id}" autocomplete="off"><span class="sw" style="background:${g.col}"></span><input maxlength="28" value="${escapeHtml(g.name)}" aria-label="Group name"><button class="btn small solid" type="submit">Save</button><button class="link" type="button" data-gact="cancel">Cancel</button></form>`
+      : `<div class="grow${g.parent ? " sub" : ""}"><span class="sw" style="background:${g.col}"></span><span class="nm">${g.parent ? "↳ " : ""}${escapeHtml(g.name)}${g.parent ? `<small class="muted" style="display:block;font-size:12px">inside ${escapeHtml(parentName(g.parent))}</small>` : ""}</span><span class="mem">${names(g.id) || "<i>Nobody yet</i>"}</span><button class="btn small" type="button" data-gact="edit" data-g="${g.id}">Rename</button><button class="link" type="button" data-gact="del" data-g="${g.id}">Delete</button></div>`).join("")}
     <div class="grow"><span class="sw" style="background:transparent;border:1px dashed #8a8170"></span><span class="nm" style="color:#a39a86">No group</span><span class="mem">${loose || "<i>Everyone is in a group</i>"}</span></div>
-    <form class="gnew" autocomplete="off"><div class="field" style="flex:1;min-width:180px"><label for="groupNewName">New group</label><input id="groupNewName" maxlength="28" placeholder="e.g. Smith family"></div><button class="btn" type="submit">Add group</button><button class="btn solid" type="button" data-gact="done" style="margin-left:auto">Done</button></form>`;
-  void here;
+    <div class="grow"><span class="sw" style="background:transparent;border:2px solid #b5484d"></span><span class="nm gnv">Never a Traitor</span><span class="mem">${nevers || "<i>Nobody. Tap a portrait's tag to add someone.</i>"}</span></div>
+    <form class="gnew" autocomplete="off"><div class="field" style="flex:1;min-width:180px"><label for="groupNewName">New group</label><input id="groupNewName" maxlength="28" placeholder="e.g. Smith family"></div>
+      <div class="field" style="min-width:170px"><label for="groupNewParent">Inside</label><select id="groupNewParent"><option value="">Its own group</option>${tops.map(g => `<option value="${g.id}">Subgroup of ${escapeHtml(g.name)}</option>`).join("")}</select></div>
+      <button class="btn" type="submit">Add group</button><button class="btn solid" type="button" data-gact="done" style="margin-left:auto">Done</button></form>`;
 }
 $("groupsPanel").addEventListener("click", e => {
   const b = e.target.closest("[data-gact]"); if (!b) return;
@@ -2667,14 +2716,17 @@ $("groupsPanel").addEventListener("click", e => {
   if (a === "done"){ groupsOpen = false; groupEdit = null; renderWall(); }
   else if (a === "cancel"){ groupEdit = null; renderWall(); }
   else if (a === "edit"){ groupEdit = b.dataset.g; renderWall(); requestAnimationFrame(() => { const i = $("groupsPanel").querySelector("[data-gform] input"); if (i) i.focus(); }); }
-  else if (a === "del"){ const id = b.dataset.g, d = cloneGroups(cur); Object.keys(d.members).forEach(k => { d.members[k] = d.members[k].filter(x => x !== id); if (!d.members[k].length) delete d.members[k]; });
-    saveGroups({ list: d.list.filter(g => g.id !== id), members: d.members }).catch(() => toast("That didn't save. Try again.")); }
+  else if (a === "del"){ const id = b.dataset.g, d = cloneGroups(cur);
+    Object.keys(d.members).forEach(k => { d.members[k] = d.members[k].filter(x => x !== id); if (!d.members[k].length) delete d.members[k]; });
+    d.list = d.list.filter(g => g.id !== id).map(g => g.parent === id ? { ...g, parent: null } : g);   // its subgroups become groups of their own
+    saveGroups(d).catch(() => toast("That didn't save. Try again.")); }
 });
 $("groupsPanel").addEventListener("submit", e => {
   e.preventDefault(); const f = e.target, cur = groupsData(), v = (f.querySelector("input").value || "").trim().replace(/\s+/g, " ").slice(0, 28);
   if (!v) return;
-  if (f.dataset.gform){ const id = f.dataset.gform; groupEdit = null; saveGroups({ list: cur.list.map(g => g.id === id ? { ...g, name: v } : g), members: cloneGroups(cur).members }).catch(() => toast("That didn't save. Try again.")); }
-  else { const d = cloneGroups(cur); newGroup(d, v); saveGroups(d).then(() => toast(`Added "${v}". Tap the tag under a portrait to add people.`)).catch(() => toast("That didn't save. Try again.")); }
+  if (f.dataset.gform){ const id = f.dataset.gform, d = cloneGroups(cur); groupEdit = null; d.list = d.list.map(g => g.id === id ? { ...g, name: v } : g); saveGroups(d).catch(() => toast("That didn't save. Try again.")); }
+  else { const d = cloneGroups(cur), par = (f.querySelector("select") || {}).value || null; newGroup(d, v, par);
+    saveGroups(d).then(() => toast(par ? `Added "${v}" inside ${cur.list.find(g => g.id === par).name}. Tap the tag under a portrait to add people.` : `Added "${v}". Tap the tag under a portrait to add people.`)).catch(() => toast("That didn't save. Try again.")); }
 });
 function btn(label, cls, fn){ const b=document.createElement("button"); b.type="button"; b.className="btn small "+cls; b.textContent=label; b.addEventListener("click",fn); return b; }
 function escapeHtml(s){ return String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
