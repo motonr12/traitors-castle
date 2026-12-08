@@ -93,6 +93,24 @@ button,input{font:inherit}
 @media (prefers-reduced-motion:reduce){.card{animation:none}.portrait img{transition:none}}
 .controls{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;margin-top:10px}
 .controls .btn{flex:1 1 auto}
+.gchip{flex:1 1 100%;display:flex;align-items:center;justify-content:center;gap:6px;padding:5px 8px;font:inherit;font-size:12px;letter-spacing:.06em;color:var(--parchment,#efe6d2);border:1px solid rgba(201,162,90,.45);background:rgba(0,0,0,.25);cursor:pointer}
+.gchip i,.gmenu i,.grow .sw{width:10px;height:10px;border-radius:50%;display:inline-block;flex:none}
+.gchip.none{color:#a39a86;border-style:dashed}
+.gpanel{border:1px solid rgba(201,162,90,.55);background:#17201d;padding:22px 24px;margin:0 0 22px}
+.gpanel h3{margin:0 0 4px;color:#c9a25a;font-weight:400;font-size:20px}
+.grow{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:10px 0;border-top:1px solid rgba(201,162,90,.18)}
+.grow .sw{width:14px;height:14px}
+.grow .nm{min-width:150px;color:#efe6d2;font-size:16px}
+.grow .mem{flex:1;color:#b9b09c;font-size:14px;min-width:140px}
+.grow input{flex:1;min-width:140px}
+.gpanel .gnew{display:flex;gap:12px;align-items:flex-end;flex-wrap:wrap;margin-top:14px}
+.gmenu{position:absolute;z-index:60;background:#141b19;border:1px solid rgba(201,162,90,.6);box-shadow:0 10px 30px rgba(0,0,0,.6);width:240px;padding:6px 0}
+.gmenu button.it{display:flex;width:100%;gap:10px;align-items:center;padding:9px 14px;color:#efe6d2;font:inherit;font-size:14px;background:none;border:0;text-align:left;cursor:pointer}
+.gmenu button.it:hover,.gmenu button.it.sel{background:rgba(201,162,90,.15)}
+.gmenu hr{border:0;border-top:1px solid rgba(201,162,90,.2);margin:4px 0}
+.gmenu .hd{padding:6px 14px 4px;font-size:11px;letter-spacing:.18em;text-transform:uppercase;color:#c9a25a}
+.gmenu form{display:flex;gap:6px;padding:6px 10px}
+.gmenu form input{flex:1;min-width:0;background:rgba(0,0,0,.3);border:1px solid rgba(201,162,90,.45);color:#efe6d2;padding:6px 8px;font:inherit;font-size:14px}
 .controls .btn[aria-pressed="true"]{background:var(--brass);color:var(--stone)}
 .empty{grid-column:1/-1;text-align:center;padding:60px 16px;border:1px dashed var(--brass-dim)}
 .empty p{max-width:44ch;margin:8px auto 0}
@@ -656,6 +674,7 @@ details.ghost-block > summary:focus-visible{outline:2px solid var(--parchment);o
       </form>
       <div class="trial-actions">
         <button class="btn small" type="button" id="trialBulk">Add 8 sample players</button>
+        <button class="btn small" type="button" id="trialGroups">Random sample groups</button>
         <button class="btn small" type="button" id="trialJoin">Join as a player</button>
         <button class="btn small" type="button" id="trialRecords">Open the trial records</button>
         <button class="btn small danger" type="button" id="trialClear">Clear the trial wall</button>
@@ -676,6 +695,7 @@ details.ghost-block > summary:focus-visible{outline:2px solid var(--parchment);o
     <section id="voteStage" class="stage" hidden aria-live="polite"></section>
     <section id="fireStage" class="stage fire-stage" hidden aria-live="polite"></section>
     <section id="gameBar" class="gamebar" hidden aria-live="polite"></section>
+    <section id="groupsPanel" class="gpanel" hidden></section>
     <div class="wall-head" id="wallHead">
       <div>
         <h2 id="wallTitle">The Players</h2>
@@ -1618,6 +1638,7 @@ function startSubs(){
     db.doc("host/specials").onSnapshot(s => { hostSpecials = s.exists ? s.data() : null; renderWall(); }, ()=>{});
     db.doc("host/haunt").onSnapshot(s => { hostHaunt = s.exists ? s.data() : null; }, ()=>{});
     db.doc("host/secretT").onSnapshot(s => { hostSecretT = s.exists ? s.data() : null; renderWall(); }, ()=>{});
+    db.doc("host/groups").onSnapshot(s => { hostGroups = s.exists ? s.data() : null; renderWall(); }, ()=>{});
     db.collection("cpicks").onSnapshot(s => { cpicks = {}; s.docs.forEach(d => { if (d.exists) cpicks[d.id] = d.data(); }); }, ()=>{});
     db.collection("ghost").onSnapshot(s => { hostGhosts = {}; s.docs.forEach(d => { if (d.exists) hostGhosts[d.id] = d.data(); }); renderReviveVote(true); }, ()=>{});
     db.doc("host/stats").onSnapshot(s => { hostStats = s.exists ? s.data() : null; }, ()=>{});
@@ -1716,6 +1737,30 @@ function fireOpen(){
   return n <= fireAt() && (smallParty() || !lastStepWasNight() || n < fireAt());
 }
 const secretRoleAt = () => smallParty() ? 0 : 6;   // small party: no secret banishments before the Fire Pit
+// Pre-game groups (host only): couples, families and friend groups who came together. When the roles are dealt,
+// a draw with two Traitors from the same group is kept only 1 time in 3 (per same-group pair), so it's rare but possible.
+const GROUP_COLS = ["#7a2030", "#1f5f5a", "#3b3f7a", "#7a5a1c", "#4f6a2a", "#6a2a6a", "#2a5a7a", "#8a3a1a", "#5a5a5a", "#2a6a4a"];
+const SAME_GROUP_KEEP = 1 / 3;
+let hostGroups = null, groupsOpen = false, groupEdit = null;
+// members: player id -> list of group ids (a player can be in several groups; an older single id still reads).
+function groupsData(){ const d = isTrial() ? trialGame.groups : hostGroups, list = (d && d.list) || [], ok = new Set(list.map(g => g.id)), members = {};
+  Object.entries((d && d.members) || {}).forEach(([pid, v]) => { const a = (Array.isArray(v) ? v : [v]).filter(g => ok.has(g)); if (a.length) members[pid] = a; });
+  return { list, members }; }
+function groupsOf(id){ const d = groupsData(), m = d.members[id] || []; return d.list.filter(g => m.includes(g.id)); }
+const cloneGroups = cur => ({ list: cur.list.map(g => ({ ...g })), members: Object.fromEntries(Object.entries(cur.members).map(([k, v]) => [k, v.slice()])) });
+async function saveGroups(d){ if (isTrial()){ trialGame.groups = d; saveTrial(); renderWall(); return; } hostGroups = d; renderWall(); await db.doc("host/groups").set(d); }
+function drawOrder(ids, t){
+  const d = groupsData(), gs = id => d.members[id] || [];
+  // Each pair of Traitors who share at least one group counts once.
+  const pairs = tr => { let n = 0; for (let i = 0; i < tr.length; i++) for (let j = i + 1; j < tr.length; j++) if (gs(tr[i]).some(g => gs(tr[j]).includes(g))) n++; return n; };
+  let best = null, bestN = Infinity;
+  for (let k = 0; k < 400; k++){
+    const o = shuffle(ids.slice()), n = pairs(o.slice(0, t));
+    if (!n || crypto.getRandomValues(new Uint32Array(1))[0] / 4294967296 < Math.pow(SAME_GROUP_KEEP, n)) return o;
+    if (n < bestN){ best = o; bestN = n; }
+  }
+  return best || shuffle(ids.slice());
+}
 function shuffle(a){
   const r = new Uint32Array(a.length); crypto.getRandomValues(r);
   for (let i = a.length - 1; i > 0; i--){ const j = r[i] % (i + 1); [a[i], a[j]] = [a[j], a[i]]; }
@@ -1736,7 +1781,7 @@ async function startGame(){
   const pickT = () => { if (!secretOn) return pickTraitorCount(n, rnd() % 100); const w = TRAITOR_ODDS.find(([max]) => n <= max)[1]; return rnd() % (w[1] + w[2]) < w[1] ? 3 : 4; };
   const tiny = smallOn && n <= TINY_MAX, t = randomT ? (baseOn ? (n <= 15 ? 2 : 2 + (rnd() % 2)) : pickT()) : smallRandom ? 1 + (rnd() % 2) : traitorCount(n, smallOn);
   if (!t){ toast("You need at least 5 players to start"); renderWall(); return; }
-  const order = shuffle(ids.slice());
+  const order = drawOrder(ids, t);
   const assign = {}; order.forEach((id, i) => assign[id] = i < t ? "traitor" : "faithful");
   const secId = secretOn && t >= 3 ? order[rnd() % t] : null;
   liveBrain = null;   // bots start every game with fresh suspicions
@@ -1800,7 +1845,7 @@ async function clearNightData(){
 }
 async function endGame(){
   gbConfirm = null;
-  if (isTrial()){ trialGame = { started:false, roles:{}, blindSetting: !!trialGame.blindSetting, secretSetting: !!trialGame.secretSetting, baseSetting: !!trialGame.baseSetting, ghostSetting: !!trialGame.ghostSetting, screenSetting: trialGame.screenSetting !== false, partySetting: !!trialGame.partySetting }; trialStatus = {}; trialVotes = {}; saveTrial(); renderWall(); toast("Back to the lobby"); return; }
+  if (isTrial()){ trialGame = { started:false, roles:{}, groups: trialGame.groups || null, blindSetting: !!trialGame.blindSetting, secretSetting: !!trialGame.secretSetting, baseSetting: !!trialGame.baseSetting, ghostSetting: !!trialGame.ghostSetting, screenSetting: trialGame.screenSetting !== false, partySetting: !!trialGame.partySetting }; trialStatus = {}; trialVotes = {}; saveTrial(); renderWall(); toast("Back to the lobby"); return; }
   try {
     await db.doc("game/state").set({ started:false });
     await db.doc("game/vote").delete().catch(()=>{});
@@ -1815,6 +1860,7 @@ function renderBackToHost(){ $("backToHost").hidden = !hostAsPlayer(); }
 $("backToHost").addEventListener("click", () => { hostPlayView = false; stageKey = ""; renderWall(); window.scrollTo(0, 0); });
 function renderGameBar(){
   renderBackToHost();
+  renderGroupsPanel();
   { const mine = isPlayerView() ? allPlayers().find(p => p.id === myId()) : null;
     $("myStatsBtn").hidden = !(mine && mine.profileId && !gameState().started); }
   renderMyRecord();
@@ -1854,7 +1900,7 @@ function renderGameBar(){
     bar.innerHTML = `<div class="lead"><span class="kicker">Before the game</span><span class="big">The doors are open</span><span class="muted">${msg} Late arrivals can't join once the game starts.</span></div>
       <div class="acts">${gbConfirm === "start"
         ? `<span>Deal the roles now?</span><button class="btn solid" data-act="start-yes">Yes, start</button><button class="link" data-act="cancel">Cancel</button>`
-        : `${isTrial() ? "" : `<button class="btn small" data-act="bot-add">Add a bot</button>${liveBots().length ? `<button class="btn small" data-act="bot-clear">Remove bots (${liveBots().length})</button>` : ""}<button class="btn small" data-act="host-join" aria-pressed="${hostPlaying()}">${hostPlaying() ? "You're playing: leave" : "Play as well"}</button>`}${hostPlaying() || isTrial() ? `<button class="btn small" data-act="blind-toggle" aria-pressed="${blindChosen()}" title="You play as well and your host screen hides roles, the Turret's choices, shields and anything else a player wouldn't know. It can't be switched off until the game ends.">Blind host: ${blindChosen() ? "On" : "Off"}</button>` : ""}<button class="btn small" data-act="base-toggle" aria-pressed="${baseChosen()}" title="No twists or special rounds: murders and Round Tables alternate until the Fire Pit, with recruitment. Fewer Traitors: 2 at 11–15 players, a secret 2 or 3 from 16 up. No revive, Betrayal, cull, Secret Traitor or special rounds.">Base game: ${baseChosen() ? "On" : "Off"}</button><button class="btn small" data-act="secret-toggle" aria-pressed="${secretChosen()}" title="Games of 14 or more players: a Secret Traitor whom nobody knows, not even the other Traitors. They're one of the usual Traitors (the game starts with 3 or 4), write the murder shortlists, and stay secret until a Traitor is eliminated or halfway through the special rounds.">Secret Traitor: ${secretChosen() ? "On" : "Off"}</button><button class="btn small" data-act="announce">Announcement</button><button class="btn small" data-act="screen-toggle" aria-pressed="${screenOn()}">Community screen: ${screenOn() ? "On" : "Off"}</button><button class="btn solid" data-act="start" ${t ? "" : "disabled"}>Start game</button>`}</div>`;
+        : `${isTrial() ? "" : `<button class="btn small" data-act="bot-add">Add a bot</button>${liveBots().length ? `<button class="btn small" data-act="bot-clear">Remove bots (${liveBots().length})</button>` : ""}<button class="btn small" data-act="host-join" aria-pressed="${hostPlaying()}">${hostPlaying() ? "You're playing: leave" : "Play as well"}</button>`}${hostPlaying() || isTrial() ? `<button class="btn small" data-act="blind-toggle" aria-pressed="${blindChosen()}" title="You play as well and your host screen hides roles, the Turret's choices, shields and anything else a player wouldn't know. It can't be switched off until the game ends.">Blind host: ${blindChosen() ? "On" : "Off"}</button>` : ""}<button class="btn small" data-act="base-toggle" aria-pressed="${baseChosen()}" title="No twists or special rounds: murders and Round Tables alternate until the Fire Pit, with recruitment. Fewer Traitors: 2 at 11–15 players, a secret 2 or 3 from 16 up. No revive, Betrayal, cull, Secret Traitor or special rounds.">Base game: ${baseChosen() ? "On" : "Off"}</button><button class="btn small" data-act="secret-toggle" aria-pressed="${secretChosen()}" title="Games of 14 or more players: a Secret Traitor whom nobody knows, not even the other Traitors. They're one of the usual Traitors (the game starts with 3 or 4), write the murder shortlists, and stay secret until a Traitor is eliminated or halfway through the special rounds.">Secret Traitor: ${secretChosen() ? "On" : "Off"}</button><button class="btn small" data-act="announce">Announcement</button><button class="btn small" data-act="screen-toggle" aria-pressed="${screenOn()}">Community screen: ${screenOn() ? "On" : "Off"}</button><button class="btn small" data-act="groups" aria-pressed="${groupsOpen}" title="Mark couples, families and friend groups (a player can be in several). Two Traitors from the same group become rare. Only you see this.">Groups: ${groupsData().list.length ? groupsData().list.length + " set" : "None"}</button><button class="btn solid" data-act="start" ${t ? "" : "disabled"}>Start game</button>`}</div>`;
   } else if (host){
     const tr = Object.values(roleMap()).filter(r => r === "traitor").length;
     bar.innerHTML = `<div class="lead"><span class="kicker">Game in progress</span><span class="big">${blindHost() ? `Traitors walk among ${g.players || n}` : `${tr} Traitors walk among ${g.players || n}`}</span>${!blindHost() && secretActive() ? `<span class="muted">Secret Traitor: <b>${escapeHtml(nameOf(secretActive()))}</b> (the other Traitors don't know yet)</span>` : ""}<span class="muted">${blindHost() ? "You're playing blind: this screen only shows what a player would know." : "Roles show under each portrait. Hide them before you put this screen where players can see it."}</span>${recommendHtml()}</div>
@@ -1900,6 +1946,7 @@ $("gameBar").addEventListener("click", e => {
   else if (a === "rec-go") goRecommended().catch(() => toast("That didn't save. Try again."));
   else if (a === "double") startDouble();
   else if (a === "announce"){ $("announceComposer").hidden = false; $("announceText").value = (announceState() || {}).active ? announceState().text : ""; $("announceText").focus(); }
+  else if (a === "groups"){ groupsOpen = !groupsOpen; groupEdit = null; renderWall(); if (groupsOpen) requestAnimationFrame(() => $("groupsPanel").scrollIntoView({ behavior: "smooth", block: "nearest" })); }
   else if (a === "screen-toggle") setScreenSetting(!screenOn()).catch(()=> toast("That didn't save. Try again."));
   else if (a === "revive-open"){ powersOpen = true; renderWall(); requestAnimationFrame(() => { const r = document.getElementById("reviveSection"); (r || $("powersStage")).scrollIntoView({ behavior: "smooth", block: "center" }); }); }
   else if (a === "base-toggle"){ const on = !baseChosen();
@@ -2234,6 +2281,19 @@ $("trialAddForm").addEventListener("submit", async e => {
   $("trialName").value = ""; $("trialPhoto").value = "";
   toast(name + " added");
 });
+$("trialGroups").addEventListener("click", () => {
+  const ids = shuffle(allPlayers().map(p => p.id)), d = { list: [], members: {} };
+  const labels = ["Couple", "Work friends", "Book club", "Family", "Neighbours", "Gym crew", "Uni friends", "Cousins"];
+  let i = 0, k = 0;
+  while (i < ids.length - 1 && i < Math.ceil(ids.length * 0.7)){
+    const size = Math.min(ids.length - i, [2, 2, 3, 4][Math.floor(Math.random() * 4)]);
+    const g = newGroup(d, labels[k % labels.length] + (k >= labels.length ? " " + (Math.floor(k / labels.length) + 1) : "")); k++;
+    ids.slice(i, i + size).forEach(id => d.members[id] = [g.id]); i += size;
+  }
+  // A couple of people belong to a second group too.
+  if (d.list.length > 1) ids.slice(0, i).filter(() => Math.random() < 0.15).forEach(id => { const o = d.list.filter(g => !d.members[id].includes(g.id)); d.members[id].push(o[Math.floor(Math.random() * o.length)].id); });
+  saveGroups(d); groupsOpen = true; renderWall(); toast(`${d.list.length} sample groups made`);
+});
 $("trialBulk").addEventListener("click", ()=> {
   for (let k = 0; k < 8; k++) addTrialPlayer(nextSampleName());
   saveTrial(); renderWall(); toast("8 sample players added");
@@ -2537,9 +2597,85 @@ function hostControls(p, s){
   const mk = (label, state) => { const b = btn(label,"",()=> setStatus(p.id, s===state?null:state)); b.setAttribute("aria-pressed", s===state?"true":"false"); return b; };
   const rm = btn("Remove","danger",()=>{ pendingRemove=p.id; renderWall(); });
   if (gameState().started) box.append(mk("Banish","banished"), mk("Murder","murdered"), rm);
-  else box.append(rm);
+  else box.append(groupChip(p), rm);
   return box;
 }
+function groupChip(p){
+  const gs = groupsOf(p.id), ch = document.createElement("button");
+  ch.type = "button"; ch.className = "gchip" + (gs.length ? "" : " none");
+  ch.innerHTML = gs.length ? gs.map(g => `<i style="background:${g.col}"></i>`).join("") + escapeHtml(gs[0].name) + (gs.length > 1 ? ` +${gs.length - 1}` : "") : "+ Group";
+  if (gs.length > 1) ch.title = gs.map(g => g.name).join(", ");
+  ch.setAttribute("aria-label", `Group for ${p.name || "this player"}`);
+  ch.addEventListener("click", e => { e.stopPropagation(); openGroupMenu(p, ch); });
+  return ch;
+}
+function closeGroupMenu(){ groupMenuFor = null; document.querySelectorAll(".gmenu").forEach(m => m.remove()); }
+document.addEventListener("click", e => { if (!e.target.closest(".gmenu")) closeGroupMenu(); });
+function newGroup(d, name){ const used = d.list.map(g => g.col), col = GROUP_COLS.find(c => !used.includes(c)) || GROUP_COLS[d.list.length % GROUP_COLS.length];
+  const g = { id: "g" + Date.now().toString(36) + Math.floor(Math.random() * 1e4), name: name.slice(0, 28), col }; d.list.push(g); return g; }
+// Toggle one group for a player (or add them to a new one); null takes them out of every group. The menu stays open.
+function setGroup(pid, gidOrNull, newName){
+  const d = cloneGroups(groupsData()), m = d.members[pid] || [];
+  if (newName) gidOrNull = newGroup(d, newName).id, m.includes(gidOrNull) || m.push(gidOrNull);
+  else if (!gidOrNull) m.length = 0;
+  else if (m.includes(gidOrNull)) m.splice(m.indexOf(gidOrNull), 1); else m.push(gidOrNull);
+  if (m.length) d.members[pid] = m; else delete d.members[pid];
+  return saveGroups(d).then(() => paintGroupMenu()).catch(() => toast("That didn't save. Try again."));
+}
+let groupMenuFor = null;
+function paintGroupMenu(){
+  const m = document.querySelector(".gmenu"); if (!m || !groupMenuFor) return;
+  const p = allPlayers().find(x => x.id === groupMenuFor); if (!p){ closeGroupMenu(); return; }
+  const d = groupsData(), cur = d.members[p.id] || [];
+  m.innerHTML = `<div class="hd">${escapeHtml(p.name || "Player")}'s groups</div>`
+    + d.list.map(g => `<button type="button" class="it${cur.includes(g.id) ? " sel" : ""}" data-gpick="${g.id}" aria-pressed="${cur.includes(g.id)}"><i style="background:${g.col}"></i><span style="flex:1">${escapeHtml(g.name)}</span>${cur.includes(g.id) ? "✓" : ""}</button>`).join("")
+    + `${d.list.length ? "<hr>" : ""}<form autocomplete="off"><input maxlength="28" placeholder="New group" aria-label="New group name"><button class="btn small" type="submit">Add</button></form><hr>`
+    + `<button type="button" class="it${cur.length ? "" : " sel"}" data-gpick="">No group</button><button type="button" class="it" data-gdone="1" style="justify-content:center;color:#c9a25a">Done</button>`;
+  m.querySelector("form").addEventListener("submit", e => { e.preventDefault(); const v = m.querySelector("input").value.trim().replace(/\s+/g, " "); if (v) setGroup(p.id, null, v); });
+}
+function openGroupMenu(p, anchor){
+  closeGroupMenu();
+  const m = document.createElement("div");
+  m.className = "gmenu"; groupMenuFor = p.id;
+  document.body.appendChild(m); paintGroupMenu();
+  const r = anchor.getBoundingClientRect();
+  m.style.left = Math.max(8, Math.min(r.left + scrollX, scrollX + document.documentElement.clientWidth - 248)) + "px";
+  m.style.top = (r.bottom + scrollY + 4) + "px";
+  m.addEventListener("click", e => { e.stopPropagation(); if (e.target.closest("[data-gdone]")){ closeGroupMenu(); return; } const b = e.target.closest("[data-gpick]"); if (b) setGroup(p.id, b.dataset.gpick || null); });
+}
+function renderGroupsPanel(){
+  const el = $("groupsPanel"); if (!el) return;
+  const show = groupsOpen && isHostView() && !gameState().started;
+  el.hidden = !show; if (!show){ el.dataset.key = ""; return; }
+  const d = groupsData(), ps = allPlayers(), here = new Set(ps.map(p => p.id));
+  const key = JSON.stringify([d, ps.map(p => p.id + p.name), groupEdit]);
+  if (el.dataset.key === key) return; el.dataset.key = key;
+  const names = gid => ps.filter(p => (d.members[p.id] || []).includes(gid)).map(p => escapeHtml(p.name || "Player")).join(", ");
+  const loose = ps.filter(p => !(d.members[p.id] || []).length).map(p => escapeHtml(p.name || "Player")).join(", ");
+  el.innerHTML = `<h3>Who came together?</h3>
+    <p class="muted" style="margin:0 0 14px">Group couples, families and friend groups. When the roles are dealt, two Traitors from the same group become rare: a third as likely as a normal draw, so nobody can rule anyone out. Only you see this. It's never shown on the wall, the screen or anyone's phone. Tap the tag under a portrait to put someone in one or more groups.</p>
+    ${d.list.map(g => groupEdit === g.id
+      ? `<form class="grow" data-gform="${g.id}" autocomplete="off"><span class="sw" style="background:${g.col}"></span><input maxlength="28" value="${escapeHtml(g.name)}" aria-label="Group name"><button class="btn small solid" type="submit">Save</button><button class="link" type="button" data-gact="cancel">Cancel</button></form>`
+      : `<div class="grow"><span class="sw" style="background:${g.col}"></span><span class="nm">${escapeHtml(g.name)}</span><span class="mem">${names(g.id) || "<i>Nobody yet</i>"}</span><button class="btn small" type="button" data-gact="edit" data-g="${g.id}">Rename</button><button class="link" type="button" data-gact="del" data-g="${g.id}">Delete</button></div>`).join("")}
+    <div class="grow"><span class="sw" style="background:transparent;border:1px dashed #8a8170"></span><span class="nm" style="color:#a39a86">No group</span><span class="mem">${loose || "<i>Everyone is in a group</i>"}</span></div>
+    <form class="gnew" autocomplete="off"><div class="field" style="flex:1;min-width:180px"><label for="groupNewName">New group</label><input id="groupNewName" maxlength="28" placeholder="e.g. Smith family"></div><button class="btn" type="submit">Add group</button><button class="btn solid" type="button" data-gact="done" style="margin-left:auto">Done</button></form>`;
+  void here;
+}
+$("groupsPanel").addEventListener("click", e => {
+  const b = e.target.closest("[data-gact]"); if (!b) return;
+  const a = b.dataset.gact, cur = groupsData();
+  if (a === "done"){ groupsOpen = false; groupEdit = null; renderWall(); }
+  else if (a === "cancel"){ groupEdit = null; renderWall(); }
+  else if (a === "edit"){ groupEdit = b.dataset.g; renderWall(); requestAnimationFrame(() => { const i = $("groupsPanel").querySelector("[data-gform] input"); if (i) i.focus(); }); }
+  else if (a === "del"){ const id = b.dataset.g, d = cloneGroups(cur); Object.keys(d.members).forEach(k => { d.members[k] = d.members[k].filter(x => x !== id); if (!d.members[k].length) delete d.members[k]; });
+    saveGroups({ list: d.list.filter(g => g.id !== id), members: d.members }).catch(() => toast("That didn't save. Try again.")); }
+});
+$("groupsPanel").addEventListener("submit", e => {
+  e.preventDefault(); const f = e.target, cur = groupsData(), v = (f.querySelector("input").value || "").trim().replace(/\s+/g, " ").slice(0, 28);
+  if (!v) return;
+  if (f.dataset.gform){ const id = f.dataset.gform; groupEdit = null; saveGroups({ list: cur.list.map(g => g.id === id ? { ...g, name: v } : g), members: cloneGroups(cur).members }).catch(() => toast("That didn't save. Try again.")); }
+  else { const d = cloneGroups(cur); newGroup(d, v); saveGroups(d).then(() => toast(`Added "${v}". Tap the tag under a portrait to add people.`)).catch(() => toast("That didn't save. Try again.")); }
+});
 function btn(label, cls, fn){ const b=document.createElement("button"); b.type="button"; b.className="btn small "+cls; b.textContent=label; b.addEventListener("click",fn); return b; }
 function escapeHtml(s){ return String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
 
