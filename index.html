@@ -2207,23 +2207,81 @@ function bAllies(id){
 // How suspicious the room as a whole finds a player.
 function bMood(b, x){ const vs = Object.keys(b.sus); if (!vs.length) return 0; let t = 0, n = 0; vs.forEach(v => { if (v !== x && b.sus[v][x] != null){ t += b.sus[v][x]; n++; } }); return n ? t / n : 0; }
 function bWeighted(opts, w){ const tot = w.reduce((a, c) => a + c, 0); if (!(tot > 0)) return opts[Math.floor(Math.random() * opts.length)]; let r = Math.random() * tot; for (let i = 0; i < opts.length; i++){ r -= w[i]; if (r <= 0) return opts[i]; } return opts[opts.length - 1]; }
-function bFaithfulPick(b, v, opts, save){
-  const fr = bFriends(b, v);
-  if (save) return bWeighted(opts, opts.map(x => (fr.includes(x) ? 3 : 1) / Math.pow(0.3 + bSus(b, v, x), 2)));
-  const moodTop = opts.slice().sort((a, c) => bMood(b, c) - bMood(b, a))[0];
-  if (Math.random() < 0.3 && moodTop) return moodTop;                                            // join the room
+// Bloc voting. Before each vote the room settles on a few "names in the air" (the most suspected, plus a fresh
+// accusation), and most bots vote from that list: about 75% early on, 90% by the final stretch. A few bots are
+// leaders whose pick their group and friends often copy. The pre-game groups act as alliances: group mates rarely
+// vote for each other, couples even less, but once a bot suspects its own mate or partner enough, it turns on them.
+// Being voted for leaves a grudge against the voters for the next vote.
+const bVoteKey = vote => vote ? vote.round + ":" + (vote.isRevote ? "r" : "") : "x";
+function bAir(b, vote, opts){
+  b.air = b.air || {}; const key = bVoteKey(vote);
+  let a = b.air[key];
+  if (!a || !a.some(x => opts.includes(x))){
+    const byMood = opts.slice().sort((x, y) => bMood(b, y) - bMood(b, x)), n = livingIds().length;
+    a = byMood.slice(0, 2); void n;
+    const rest = opts.filter(x => !a.includes(x));
+    if (rest.length && Math.random() < 0.7) a.push(bWeighted(rest, rest.map(x => 0.2 + bMood(b, x))));   // a fresh accusation
+    b.air[key] = a;
+  }
+  return a;
+}
+function bFocus(){ const n = livingIds().length; return n >= 15 ? 0.74 : n >= 11 ? 0.8 : n >= 8 ? 0.86 : 0.9; }
+function bLeaders(b){
+  if (!b.leaders){ const ids = Object.keys(roleMap()); b.leaders = shuffle(ids.slice()).slice(0, Math.max(1, Math.round(ids.length / 7))); }
+  return b.leaders;
+}
+// 2 = shares a couple (subgroup), 1 = shares a group.
+function bMates(b, v){
+  b.mates = b.mates || {};
+  if (!b.mates[v]){
+    const d = groupsData(), mine = effGroupIds(d, v), subs = new Set(d.list.filter(g => g.parent).map(g => g.id)), out = {};
+    if (mine.length) Object.keys(roleMap()).forEach(x => { if (x === v) return; const sh = effGroupIds(d, x).filter(g => mine.includes(g)); if (sh.length) out[x] = sh.some(g => subs.has(g)) ? 2 : 1; });
+    b.mates[v] = out;
+  }
+  return b.mates[v];
+}
+// How much a bot holds back from voting for x: allies are protected until suspicion runs high enough.
+function bLoyal(b, v, x){
+  const m = bMates(b, v)[x]; if (!m) return 1;
+  const s = bSus(b, v, x);
+  if (s >= (m === 2 ? 2.4 : 1.8)) return 1.3;   // enough is enough: turn on them
+  return m === 2 ? 0.08 : 0.3;
+}
+function bFaithfulPick(b, v, opts, save, vote){
+  const fr = bFriends(b, v), mates = bMates(b, v);
+  if (save) return bWeighted(opts, opts.map(x => (fr.includes(x) ? 3 : 1) * (mates[x] && bLoyal(b, v, x) < 1 ? (mates[x] === 2 ? 4 : 2) : 1) / Math.pow(0.3 + bSus(b, v, x), 2)));
+  const grudge = (b.grudge && b.grudge[v]) || [];
+  const w = x => Math.pow(0.3 + bSus(b, v, x), 2) * bLoyal(b, v, x) * (grudge.includes(x) ? 1.6 : 1) * (fr.includes(x) ? 0.3 : 1);
+  // Follow a leader from your group, or a friend who leads.
+  const leaders = vote ? bLeaders(b).filter(l => l !== v && livingIds().includes(l) && (mates[l] || fr.includes(l))) : [];
+  if (leaders.length && Math.random() < 0.35){ const lp = bLeaderPick(b, leaders[0], vote, opts); if (lp && opts.includes(lp) && bLoyal(b, v, lp) >= 1) return lp; }
   const f = fr.find(x => livingIds().includes(x));
-  if (f && Math.random() < 0.25){ const fo = opts.filter(x => x !== f); const fp = fo.slice().sort((a, c) => bSus(b, f, c) - bSus(b, f, a))[0]; if (fp) return fp; }   // vote with a friend
-  return bWeighted(opts, opts.map(x => Math.pow(0.3 + bSus(b, v, x), 2) * (fr.includes(x) ? 0.3 : 1)));
+  if (f && Math.random() < 0.12){ const fo = opts.filter(x => x !== f); const fp = fo.slice().sort((a, c) => bSus(b, f, c) - bSus(b, f, a))[0]; if (fp && bLoyal(b, v, fp) >= 1) return fp; }   // vote with a friend
+  const air = vote ? bAir(b, vote, opts) : [];
+  const inAir = Math.random() < bFocus(), pool = inAir ? opts.filter(x => air.includes(x)) : opts;
+  const use = pool.length ? pool : opts, rank = [2.2, 1.4, 1];
+  return bWeighted(use, use.map(x => w(x) * (inAir ? rank[air.indexOf(x)] || 1 : 1)));
+}
+// A leader's pick for this vote, worked out once so followers and the leader agree.
+function bLeaderPick(b, l, vote, opts){
+  b.lpick = b.lpick || {}; const key = bVoteKey(vote) + ":" + l;
+  if (b.lpick[key] === undefined){
+    if (b._inLeader) return null;
+    b._inLeader = true;
+    try { b.lpick[key] = brainVote(l, vote, opts.concat([]).filter(x => x !== l)) || null; } finally { b._inLeader = false; }
+  }
+  return b.lpick[key];
 }
 // A Round Table vote by a bot.
 function brainVote(v, vote, opts){
   const b = brain(), R = roleMap(); opts = opts.filter(x => x !== v); if (!opts.length) return null;
   const save = vote && vote.special === "savior";
-  if (R[v] !== "traitor") return bFaithfulPick(b, v, opts, save);
+  const cached = vote && b.lpick && b.lpick[bVoteKey(vote) + ":" + v];
+  if (cached && opts.includes(cached) && !b._inLeader) return cached;    // a leader sticks to the pick their followers copied
+  if (R[v] !== "traitor") return bFaithfulPick(b, v, opts, save, vote);
   const allies = bAllies(v), others = opts.filter(x => !allies.includes(x));
-  if (save) return Math.random() < 0.5 && opts.some(x => allies.includes(x)) ? opts.find(x => allies.includes(x)) : bFaithfulPick(b, v, others.length ? others : opts, true);
-  if (!allies.length) return bFaithfulPick(b, v, opts, false);                                   // a lone or Secret Traitor blends in
+  if (save) return Math.random() < 0.5 && opts.some(x => allies.includes(x)) ? opts.find(x => allies.includes(x)) : bFaithfulPick(b, v, others.length ? others : opts, true, vote);
+  if (!allies.length) return bFaithfulPick(b, v, opts, false, vote);                                   // a lone or Secret Traitor blends in
   const late = livingIds().length <= 6, exposed = allies.filter(a => opts.includes(a)).sort((a, c) => bMood(b, c) - bMood(b, a))[0];
   const moodTop = opts.slice().sort((a, c) => bMood(b, c) - bMood(b, a))[0];
   if (exposed && exposed === moodTop && Math.random() < (late ? 0.6 : 0.4)) return exposed;      // throw an exposed ally under the bus
@@ -2231,11 +2289,13 @@ function brainVote(v, vote, opts){
   const key = (vote ? vote.round + ":" + (vote.isRevote ? "r" : "") : "x") + ":" + [v, ...allies].sort().join(",");
   let tgt = b.team[key];
   if (!tgt || !others.includes(tgt)){
-    const mt = others.slice().sort((a, c) => bMood(b, c) - bMood(b, a))[0];
-    tgt = Math.random() < 0.6 && mt ? mt : bWeighted(others, others.map(x => 0.3 + allies.concat([v]).reduce((s, t) => s + bSus(b, x, t), 0)));
+    // Steer the room's bloc onto a Faithful: the most suspected Faithful among the names in the air.
+    const airF = bAir(b, vote, opts).filter(x => others.includes(x)).sort((a, c) => bMood(b, c) - bMood(b, a));
+    const mt = airF[0] || others.slice().sort((a, c) => bMood(b, c) - bMood(b, a))[0];
+    tgt = Math.random() < 0.7 && mt ? mt : bWeighted(others, others.map(x => 0.3 + allies.concat([v]).reduce((s, t) => s + bSus(b, x, t), 0)));
     b.team[key] = tgt;
   }
-  return Math.random() < 0.8 && others.includes(tgt) ? tgt : bFaithfulPick(b, v, others.length ? others : opts, false);
+  return Math.random() < 0.8 && others.includes(tgt) ? tgt : bFaithfulPick(b, v, others.length ? others : opts, false, vote);
 }
 // Traitors murder the Faithful who are onto them and the ones the room trusts, and keep the most suspected
 // Faithful alive: the room may well banish them next.
@@ -2271,8 +2331,9 @@ function brainLearnVote(e){
   if (!e || !e.votes) return;
   const b = brain(), R = roleMap(), o = e.outcome || {}, ballots = e.votes;
   const voters = Object.keys(ballots);
-  // Being voted for makes you wary of whoever voted for you.
+  // Being voted for makes you wary of whoever voted for you, and holds a grudge for the next vote.
   voters.forEach(v => { const t = ballots[v]; if (t && t !== v) bAdd(b, t, v, 0.35); });
+  b.grudge = {}; voters.forEach(v => { const t = ballots[v]; if (t && t !== v) (b.grudge[t] = b.grudge[t] || []).push(v); });
   const out = o.type === "banish" ? [o.id] : o.type === "double" ? (o.ids || []) : [];
   const hidden = e.endgame || (!smallParty() && livingIds().length + out.length <= secretRoleAt());
   out.filter(Boolean).forEach(x => {
@@ -4595,10 +4656,11 @@ function recommendNext(){
   // With the revive off nothing re-aligns the count, so from 11 down (after the special rounds) the site keeps
   // Round Tables on even counts and nights on odd ones: when they fall out of step (a shield save, a recruit night,
   // or simply no revive), two of the same come in a row. That keeps the last step a banishment at 6 and the Fire Pit at 5.
+  // With the revive on, nights and Round Tables simply alternate and the Fire Pit opens at 5 or 4.
   if (reviveOff() && openingDone && !next && n > fp && n <= 11){
     const wantRT = n % 2 === 0;
-    if (wantRT && !lastWasNight) return T("Round Table (Start vote)", "Two Round Tables in a row: with no revive, this keeps the final banishment at 6 and the Fire Pit at 5.");
-    if (!wantRT && lastWasNight){ const r = nightRec(); return { ...r, why: "Two nights in a row: with no revive, this keeps the final banishment at 6 and the Fire Pit at 5. " + r.why }; }
+    if (wantRT && !lastWasNight) return T("Round Table (Start vote)", "Two Round Tables in a row: this puts the game back in step, so the final banishment is at 6 and the Fire Pit at 5.");
+    if (!wantRT && lastWasNight){ const r = nightRec(); return { ...r, why: "Two nights in a row: this puts the game back in step, so the final banishment is at 6 and the Fire Pit at 5. " + r.why }; }
   }
   // Nights and Round Tables always alternate. If a shield save has shifted the count, the Fire Pit simply
   // waits for the next Round Table (see fireOpen), so the last step before it is still a banishment.
