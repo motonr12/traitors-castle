@@ -93,6 +93,8 @@ button,input{font:inherit}
 @media (prefers-reduced-motion:reduce){.card{animation:none}.portrait img{transition:none}}
 .controls{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;margin-top:10px}
 .controls .btn{flex:1 1 auto}
+.tpick{display:inline-flex;gap:6px;align-items:center;flex-wrap:wrap;margin-right:10px}
+.tpick .btn[aria-pressed="true"]{background:#c9a25a;color:#111}
 .gchip{flex:1 1 100%;display:flex;align-items:center;justify-content:center;gap:6px;padding:5px 8px;font:inherit;font-size:12px;letter-spacing:.06em;color:var(--parchment,#efe6d2);border:1px solid rgba(201,162,90,.45);background:rgba(0,0,0,.25);cursor:pointer}
 .gchip i,.gmenu i,.grow .sw{width:10px;height:10px;border-radius:50%;display:inline-block;flex:none}
 .gchip.none{color:#a39a86;border-style:dashed}
@@ -778,7 +780,7 @@ let nightSel = [], nightSelKey = "", nightKey = "", nightSaving = false;   // th
 let msgOpen = false;
 let hostSpecials = null;
 let blindSetting = null;
-let baseSetting = null;   // settings/base: a base game with no twists
+let baseSetting = null, reviveSetting = null;   // settings/revive: { on: false } turns the revive off (on by default)   // settings/base: a base game with no twists
 let secretSetting = null, hostSecretT = null, myRoleDoc = null;   // the optional Secret Traitor   // settings/blind: the host plays blind (sees only what a player would)
 // Blind host: the host is also a player, so their host screen hides everything a player wouldn't know.
 const blindHost = () => !!(gameState().started && gameState().blindHost);
@@ -1603,6 +1605,7 @@ function startSubs(){
   db.doc("settings/blind").onSnapshot(s => { blindSetting = s.exists ? s.data() : null; renderWall(); }, ()=>{});
   db.doc("settings/secretT").onSnapshot(s => { secretSetting = s.exists ? s.data() : null; renderWall(); }, ()=>{});
   db.doc("settings/base").onSnapshot(s => { baseSetting = s.exists ? s.data() : null; renderWall(); }, ()=>{});
+  db.doc("settings/revive").onSnapshot(s => { reviveSetting = s.exists ? s.data() : null; renderWall(); }, ()=>{});
   db.doc("settings/ghost").onSnapshot(s => { ghostSetting = s.exists ? s.data() : null; renderWall(); }, ()=>{});
   db.doc("game/ghosts").onSnapshot(s => { liveGhostBoard = s.exists ? s.data() : null; renderWall(); }, ()=>{});
   db.doc("settings/host").onSnapshot(s => { liveHostCard = s.exists ? s.data() : null; renderWall(); paintHostThumb(); }, ()=>{});
@@ -1708,6 +1711,16 @@ function traitorCount(n, small){ return n < 5 ? 0 : small && n <= TINY_MAX ? 1 :
 // Base game: 2 at 11–15, a random 2 or 3 from 16 up.
 // With 2, the first night is a forced recruit. Nobody but the host is told how many there are.
 const randomTraitorGame = (n, small) => !small && n > 10;
+// The Traitor counts the host may pick from at Start (or leave to chance), for this many players and these settings.
+let tChoice = null;   // the host's pick at Start; null = random
+function traitorChoices(n){
+  if (n < 5) return [];
+  if (n <= SMALL_PARTY_MAX) return [1, 2];
+  if (baseChosen()) return n <= 15 ? [2] : [2, 3];
+  if (n >= 14 && secretChosen()) return [3, 4];
+  const w = TRAITOR_ODDS.find(([max]) => n <= max)[1];
+  return [2, 3, 4].filter((k, i) => w[i] > 0);
+}
 // The bigger the game, the likelier more Traitors (percent chance of 2 / 3 / 4).
 const TRAITOR_ODDS = [[13, [25, 40, 35]], [17, [15, 45, 40]], [20, [0, 50, 50]], [25, [0, 40, 60]], [Infinity, [0, 30, 70]]];
 function pickTraitorCount(n, roll){
@@ -1728,6 +1741,7 @@ const fireAt = () => microParty() ? 3 : smallParty() ? 4 : 5;
 function fireOpen(){
   const n = livingIds().length;
   if (microParty()) return n <= 3 && (!!ghostMeta().reviveUsed || !reviveIds().length);   // the revive always comes before the Fire Pit
+  if (!baseGame() && gameState().started && n && !livingIds().some(id => roleMap()[id] === "traitor") && (reviveOff() || ghostMeta().reviveUsed || !reviveIds().length)) return true;   // every Traitor gone for good
   if (baseGame()) return n <= fireAt() && (!lastStepWasNight() || n < fireAt());          // base game: the Fire Pit follows a Round Table
   if (smallParty()){
     const b = betrayalState();
@@ -1792,7 +1806,7 @@ function shuffle(a){
   for (let i = a.length - 1; i > 0; i--){ const j = r[i] % (i + 1); [a[i], a[j]] = [a[j], a[i]]; }
   return a;
 }
-async function startGame(){
+async function startGame(forcedT){
   gbConfirm = null;
   const ids = allPlayers().map(p => p.id), n = ids.length;
   const smallOn = n <= SMALL_PARTY_MAX;   // 10 or fewer players always play small party rules
@@ -1801,11 +1815,13 @@ async function startGame(){
   const smallRandom = smallOn && n >= 5;
   const rnd = () => crypto.getRandomValues(new Uint32Array(1))[0];
   const baseOn = isTrial() ? !!trialGame.baseSetting : !!(baseSetting && baseSetting.on);
+  const noRev = !baseOn && n >= 7 && !reviveChosen();
   // Base game: fewer Traitors (2 at 11–15 players, a random 2 or 3 from 16 up), since there are no twists to help the Faithful.
   // The Secret Traitor is one of the usual Traitors, in games that start with 3 or 4 (with 2, night 1's recruitment would give them away).
   const secretOn = !baseOn && randomT && n >= 14 && (isTrial() ? !!trialGame.secretSetting : !!(secretSetting && secretSetting.on));
   const pickT = () => { if (!secretOn) return pickTraitorCount(n, rnd() % 100); const w = TRAITOR_ODDS.find(([max]) => n <= max)[1]; return rnd() % (w[1] + w[2]) < w[1] ? 3 : 4; };
-  const tiny = smallOn && n <= TINY_MAX, t = randomT ? (baseOn ? (n <= 15 ? 2 : 2 + (rnd() % 2)) : pickT()) : smallRandom ? 1 + (rnd() % 2) : traitorCount(n, smallOn);
+  const picked = traitorChoices(n).includes(forcedT) ? forcedT : null;
+  const tiny = smallOn && n <= TINY_MAX, t = picked ? picked : randomT ? (baseOn ? (n <= 15 ? 2 : 2 + (rnd() % 2)) : pickT()) : smallRandom ? 1 + (rnd() % 2) : traitorCount(n, smallOn);
   if (!t){ toast("You need at least 5 players to start"); renderWall(); return; }
   const order = drawOrder(ids, t);
   if (!order){ const k = ids.length - groupsData().never.filter(id => ids.includes(id)).length; toast(`Only ${k} player${k === 1 ? "" : "s"} can be dealt a Traitor, and this game needs ${t}. Take someone out of "Never a Traitor" and start again.`); renderWall(); return; }
@@ -1814,12 +1830,12 @@ async function startGame(){
   liveBrain = null;   // bots start every game with fresh suspicions
   if (isTrial()){
     const gs = !!trialGame.ghostSetting, ss = trialGame.screenSetting !== false, ps = !!trialGame.partySetting;
-    const bh = !!trialGame.blindSetting, sts = !!trialGame.secretSetting;
-    trialGame = { started:true, startedAt: Date.now(), blindHost: bh, blindSetting: bh, traitors: randomT || smallRandom ? null : t, startTraitors: t, randomTraitors: randomT, smallRandom, players:n, roles:assign, ghostSetting: gs, ghostMode: gs, screenSetting: ss, noScreen: !ss, partySetting: ps, smallParty: smallOn, tiny }; trialStatus = {}; trialVotes = {}; trialPicks = {};
+    const bh = !!trialGame.blindSetting, sts = !!trialGame.secretSetting, rvs = trialGame.reviveSetting !== false;
+    trialGame = { groups: trialGame.groups || null, started:true, startedAt: Date.now(), blindHost: bh, blindSetting: bh, traitors: randomT || smallRandom ? null : t, startTraitors: t, randomTraitors: randomT, smallRandom, players:n, roles:assign, ghostSetting: gs, ghostMode: gs, screenSetting: ss, noScreen: !ss, partySetting: ps, smallParty: smallOn, tiny, reviveSetting: rvs, noRevive: noRev }; trialStatus = {}; trialVotes = {}; trialPicks = {};
     trialGame.stats = { startRoles: assign, events: [] };
     trialGame.secretSetting = sts; trialGame.secretT = secId ? { id: secId, active: true } : null; trialGame.brain = {};
     trialGame.baseSetting = baseOn; trialGame.baseGame = baseOn;
-    if (randomT && !baseOn) trialGame.specialOrder = drawSpecialOrder(n);
+    if (randomT && !baseOn) trialGame.specialOrder = drawSpecialOrder(n, noRev);
     saveTrial(); revealed = false; renderWall(); toast("The game has begun"); return;
   }
   try {
@@ -1833,9 +1849,9 @@ async function startGame(){
     await db.doc("game/vote").delete().catch(()=>{});
     await clearNightData();
     await recordStartRoles(assign).catch(()=>{});
-    if (randomT && !baseOn) await db.doc("host/specials").set({ order: drawSpecialOrder(n), at: Date.now() });
+    if (randomT && !baseOn) await db.doc("host/specials").set({ order: drawSpecialOrder(n, noRev), at: Date.now() });
     // With a random number of Traitors, the count isn't published: only the host knows it.
-    await db.doc("game/state").set({ started:true, startedAt:Date.now(), baseGame: baseOn, blindHost: !!(blindSetting && blindSetting.on && hostPlaying()), traitors: randomT || smallRandom ? null : t, randomTraitors: randomT, smallRandom, players:n, ghostMode: !!(ghostSetting && ghostSetting.on), noScreen: !!(screenSetting && screenSetting.on === false), smallParty: smallOn, tiny });
+    await db.doc("game/state").set({ started:true, startedAt:Date.now(), baseGame: baseOn, blindHost: !!(blindSetting && blindSetting.on && hostPlaying()), traitors: randomT || smallRandom ? null : t, randomTraitors: randomT, smallRandom, players:n, ghostMode: !!(ghostSetting && ghostSetting.on), noScreen: !!(screenSetting && screenSetting.on === false), smallParty: smallOn, tiny, noRevive: noRev });
     toast("The game has begun");
   } catch(_){ toast("The game couldn't start. Check your connection and try again."); renderWall(); }
 }
@@ -1872,7 +1888,7 @@ async function clearNightData(){
 }
 async function endGame(){
   gbConfirm = null;
-  if (isTrial()){ trialGame = { started:false, roles:{}, groups: trialGame.groups || null, blindSetting: !!trialGame.blindSetting, secretSetting: !!trialGame.secretSetting, baseSetting: !!trialGame.baseSetting, ghostSetting: !!trialGame.ghostSetting, screenSetting: trialGame.screenSetting !== false, partySetting: !!trialGame.partySetting }; trialStatus = {}; trialVotes = {}; saveTrial(); renderWall(); toast("Back to the lobby"); return; }
+  if (isTrial()){ trialGame = { started:false, roles:{}, groups: trialGame.groups || null, blindSetting: !!trialGame.blindSetting, secretSetting: !!trialGame.secretSetting, baseSetting: !!trialGame.baseSetting, reviveSetting: trialGame.reviveSetting !== false, ghostSetting: !!trialGame.ghostSetting, screenSetting: trialGame.screenSetting !== false, partySetting: !!trialGame.partySetting }; trialStatus = {}; trialVotes = {}; saveTrial(); renderWall(); toast("Back to the lobby"); return; }
   try {
     await db.doc("game/state").set({ started:false });
     await db.doc("game/vote").delete().catch(()=>{});
@@ -1926,8 +1942,10 @@ function renderGameBar(){
                   : `${n} of the 5 players needed are at the wall.`;
     bar.innerHTML = `<div class="lead"><span class="kicker">Before the game</span><span class="big">The doors are open</span><span class="muted">${msg} Late arrivals can't join once the game starts.</span></div>
       <div class="acts">${gbConfirm === "start"
-        ? `<span>Deal the roles now?</span><button class="btn solid" data-act="start-yes">Yes, start</button><button class="link" data-act="cancel">Cancel</button>`
-        : `${isTrial() ? "" : `<button class="btn small" data-act="bot-add">Add a bot</button>${liveBots().length ? `<button class="btn small" data-act="bot-clear">Remove bots (${liveBots().length})</button>` : ""}<button class="btn small" data-act="host-join" aria-pressed="${hostPlaying()}">${hostPlaying() ? "You're playing: leave" : "Play as well"}</button>`}${hostPlaying() || isTrial() ? `<button class="btn small" data-act="blind-toggle" aria-pressed="${blindChosen()}" title="You play as well and your host screen hides roles, the Turret's choices, shields and anything else a player wouldn't know. It can't be switched off until the game ends.">Blind host: ${blindChosen() ? "On" : "Off"}</button>` : ""}<button class="btn small" data-act="base-toggle" aria-pressed="${baseChosen()}" title="No twists or special rounds: murders and Round Tables alternate until the Fire Pit, with recruitment. Fewer Traitors: 2 at 11–15 players, a secret 2 or 3 from 16 up. No revive, Betrayal, cull, Secret Traitor or special rounds.">Base game: ${baseChosen() ? "On" : "Off"}</button><button class="btn small" data-act="secret-toggle" aria-pressed="${secretChosen()}" title="Games of 14 or more players: a Secret Traitor whom nobody knows, not even the other Traitors. They're one of the usual Traitors (the game starts with 3 or 4), write the murder shortlists, and stay secret until a Traitor is eliminated or halfway through the special rounds.">Secret Traitor: ${secretChosen() ? "On" : "Off"}</button><button class="btn small" data-act="announce">Announcement</button><button class="btn small" data-act="screen-toggle" aria-pressed="${screenOn()}">Community screen: ${screenOn() ? "On" : "Off"}</button><button class="btn small" data-act="groups" aria-pressed="${groupsOpen}" title="Mark couples, families and friend groups (a player can be in several, and couples can be subgroups), and anyone who should never be dealt a Traitor. Two Traitors from the same group become rare. Only you see this.">Groups: ${groupsData().list.length ? groupsData().list.length + " set" : "None"}</button><button class="btn solid" data-act="start" ${t ? "" : "disabled"}>Start game</button>`}</div>`;
+        ? `${(() => { const ch = traitorChoices(n); if (ch.length < 2 || (blindChosen() && (hostPlaying() || isTrial()))) return "";
+            if (!ch.includes(tChoice)) tChoice = null;
+            return `<span class="tpick" role="group" aria-label="Number of Traitors"><span>Traitors:</span>${ch.map(k => `<button class="btn small" data-act="tpick" data-n="${k}" aria-pressed="${tChoice === k}">${k}</button>`).join("")}<button class="btn small" data-act="tpick" data-n="" aria-pressed="${tChoice === null}" title="${escapeHtml("Leave it to chance: " + ch.join(" or ") + ", with the usual odds for " + n + " players")}">Random</button></span>`; })()}<span>Deal the roles now?</span><button class="btn solid" data-act="start-yes">Yes, start</button><button class="link" data-act="cancel">Cancel</button>`
+        : `${isTrial() ? "" : `<button class="btn small" data-act="bot-add">Add a bot</button>${liveBots().length ? `<button class="btn small" data-act="bot-clear">Remove bots (${liveBots().length})</button>` : ""}<button class="btn small" data-act="host-join" aria-pressed="${hostPlaying()}">${hostPlaying() ? "You're playing: leave" : "Play as well"}</button>`}${hostPlaying() || isTrial() ? `<button class="btn small" data-act="blind-toggle" aria-pressed="${blindChosen()}" title="You play as well and your host screen hides roles, the Turret's choices, shields and anything else a player wouldn't know. It can't be switched off until the game ends.">Blind host: ${blindChosen() ? "On" : "Off"}</button>` : ""}<button class="btn small" data-act="base-toggle" aria-pressed="${baseChosen()}" title="No twists or special rounds: murders and Round Tables alternate until the Fire Pit, with recruitment. Fewer Traitors: 2 at 11–15 players, a secret 2 or 3 from 16 up. No revive, Betrayal, cull, Secret Traitor or special rounds.">Base game: ${baseChosen() ? "On" : "Off"}</button>${baseChosen() ? "" : `<button class="btn small" data-act="revive-toggle" aria-pressed="${reviveChosen()}" title="Bring one eliminated player back during the game. Off: no revive from 7 players up, and the plan is rebalanced so each side still wins about half the time (games of 5–6 keep their revive).">Revive: ${reviveChosen() ? "On" : "Off"}</button>`}<button class="btn small" data-act="secret-toggle" aria-pressed="${secretChosen()}" title="Games of 14 or more players: a Secret Traitor whom nobody knows, not even the other Traitors. They're one of the usual Traitors (the game starts with 3 or 4), write the murder shortlists, and stay secret until a Traitor is eliminated or halfway through the special rounds.">Secret Traitor: ${secretChosen() ? "On" : "Off"}</button><button class="btn small" data-act="announce">Announcement</button><button class="btn small" data-act="screen-toggle" aria-pressed="${screenOn()}">Community screen: ${screenOn() ? "On" : "Off"}</button><button class="btn small" data-act="groups" aria-pressed="${groupsOpen}" title="Mark couples, families and friend groups (a player can be in several, and couples can be subgroups), and anyone who should never be dealt a Traitor. Two Traitors from the same group become rare. Only you see this.">Groups: ${groupsData().list.length ? groupsData().list.length + " set" : "None"}</button><button class="btn solid" data-act="start" ${t ? "" : "disabled"}>Start game</button>`}</div>`;
   } else if (host){
     const tr = Object.values(roleMap()).filter(r => r === "traitor").length;
     bar.innerHTML = `<div class="lead"><span class="kicker">Game in progress</span><span class="big">${blindHost() ? `Traitors walk among ${g.players || n}` : `${tr} Traitors walk among ${g.players || n}`}</span>${!blindHost() && secretActive() ? `<span class="muted">Secret Traitor: <b>${escapeHtml(nameOf(secretActive()))}</b> (the other Traitors don't know yet)</span>` : ""}<span class="muted">${blindHost() ? "You're playing blind: this screen only shows what a player would know." : "Roles show under each portrait. Hide them before you put this screen where players can see it."}</span>${recommendHtml()}</div>
@@ -1960,9 +1978,10 @@ $("gameBar").addEventListener("click", e => {
   if (a === "host-join"){ const on = !hostPlaying(); hostJoinAsPlayer(on).then(() => toast(on ? "You're on the wall. You'll get a role when the game starts." : "You've left the player list")).catch(() => toast("That didn't save. Try again.")); return; }
   if (a === "as-player"){ hostPlayView = true; revealed = false; stageKey = ""; renderWall(); window.scrollTo(0, 0); return; }
   if (a === "as-host"){ hostPlayView = false; stageKey = ""; renderWall(); window.scrollTo(0, 0); return; }
-  if (a === "start" || a === "end"){ gbConfirm = a; renderWall(); }
+  if (a === "start" || a === "end"){ gbConfirm = a; if (a === "start") tChoice = null; renderWall(); }
+  else if (a === "tpick"){ const v = e.target.closest("[data-n]").dataset.n; tChoice = v ? +v : null; renderWall(); }
   else if (a === "cancel"){ gbConfirm = null; renderWall(); }
-  else if (a === "start-yes") startGame();
+  else if (a === "start-yes") startGame(tChoice);
   else if (a === "end-yes") endGame();
   else if (a === "save-records") saveGameToRecords();
   else if (a === "toggle-roles"){ hideRoles = !hideRoles; renderWall(); }
@@ -1979,6 +1998,9 @@ $("gameBar").addEventListener("click", e => {
   else if (a === "base-toggle"){ const on = !baseChosen();
     (isTrial() ? (trialGame.baseSetting = on, saveTrial(), renderWall(), Promise.resolve()) : db.doc("settings/base").set({ on }))
       .then(() => toast(on ? "Base game: no twists or special rounds, just murders, Round Tables and the Fire Pit" : "Base game is off")).catch(() => toast("That didn't save. Try again.")); }
+  else if (a === "revive-toggle"){ const on = !reviveChosen();
+    (isTrial() ? (trialGame.reviveSetting = on, saveTrial(), renderWall(), Promise.resolve()) : db.doc("settings/revive").set({ on }))
+      .then(() => toast(on ? "The revive is on" : "The revive is off for games of 7 or more players")).catch(() => toast("That didn't save. Try again.")); }
   else if (a === "secret-toggle"){ const on = !secretChosen();
     (isTrial() ? (trialGame.secretSetting = on, saveTrial(), renderWall(), Promise.resolve()) : db.doc("settings/secretT").set({ on }))
       .then(() => toast(on ? "Secret Traitor is on for games of 14 or more players" : "Secret Traitor is off")).catch(() => toast("That didn't save. Try again.")); }
@@ -3031,6 +3053,8 @@ async function startDouble(){
   if (poisonBlocked()) return;
   if (doubleUsed() || voteBusy() || smallParty()) return;
   if (livingIds().length < 4){ toast("A double banishment needs at least 4 players still in the game"); return; }
+  const trLeft = livingIds().filter(id => roleMap()[id] === "traitor").length;
+  if (trLeft <= 2){ blindToast(`Only ${trLeft} Traitor${trLeft === 1 ? " is" : "s are"} left, so there's no double banishment. Run a special Round Table or a regular one instead.`, "A double banishment can't be used right now"); return; }
   try {
     if (isTrial()){ trialGame.doubleUsed = true; saveTrial(); }
     else await db.doc("host/double").set({ used: true, at: Date.now() });
@@ -4257,6 +4281,13 @@ async function hauntTakesSlot(){
   const i = specialsDone(o, statsNow().events || []);
   if (i < o.length && SP_TABLES.includes(o[i])){ o[i] = "rt"; if (isTrial()){ trialGame.specialOrder = o; saveTrial(); } else await db.doc("host/specials").set({ ...(hostSpecials || {}), order: o }); }
 }
+// With 2 or fewer Traitors left the double banishment's slot goes to a special Round Table (or a regular one).
+async function swapDouble(sub){
+  const o = (drawnOrder() || []).slice(), i = o.indexOf("double"); if (i < 0) return;
+  o[i] = sub || "rt";
+  if (isTrial()){ trialGame.specialOrder = o; saveTrial(); }
+  else await db.doc("host/specials").set({ ...(hostSpecials || {}), order: o });
+}
 async function swapMarked(sub){
   const o = (drawnOrder() || []).slice(), i = o.indexOf("marked"); if (i < 0) return;
   if (sub) o[i] = sub; else o.splice(i, 1);
@@ -4455,9 +4486,18 @@ async function endMurder(){
 // Opening: nights and Round Tables until 2 or 4 are out (16 left above 20); then that size's special rounds in
 // order, with an extra recruit night first whenever a lone Traitor is left; revive back to 10 (12-13: to 8;
 // 11: none); then nights on odd counts and Round Tables on even; the Betrayal on the night at 9 only with
-// all 4 Traitors in (14+); the cull at 7 with 3+; the Fire Pit at 5. Small party (the 7-player flowchart):
+// all 4 Traitors in (14+); the cull at 7 with 3+ (see cullFits); the Fire Pit at 5. Small party (the 7-player flowchart):
 // alternate, revive after the 3rd player
 // is out, Betrayal at 5 with 2 Traitors, Fire Pit at 4.
+// The cull at the final 7 (3+ Traitors left), tuned so each side wins about half the time:
+//  11–13 players: always. 14–19: only in games that started with 4 Traitors (14–15 with the revive off: 3+). 20: never. Above 20: always.
+function cullFits(){
+  const N = startSize(), k0 = Object.values(statsNow().startRoles || {}).filter(r => r === "traitor").length;
+  if (N <= 13 || N > 20) return true;
+  if (N === 20) return false;
+  if (N <= 15 && reviveOff()) return k0 >= 3;   // no revive: 14–15 need the cull more
+  return k0 >= 4;
+}
 function recommendNext(){
   const g = gameState(); if (!g.started) return null;
   if (voteBusy() || turretOrMurderBusy() || fireLive(fireState()) || (chainState() && chainState().phase && chainState().phase !== "closed")) return null;
@@ -4467,13 +4507,13 @@ function recommendNext(){
   const steps = ev.filter(e => e.type === "night" || e.type === "vote");
   const last = steps.length ? steps[steps.length - 1] : null;
   const lastWasNight = !!last && last.type === "night";
-  const canRevive = !ghostMeta().reviveUsed && reviveIds().length > 0;
+  const canRevive = !reviveOff() && !ghostMeta().reviveUsed && reviveIds().length > 0;
   const T = (title, why) => ({ title, why });
   if (poisonHeld()){
     const pt = turretState(), rtDone = (statsNow().events || []).some(e => (e.type === "elim" && e.state === "banished" && e.at > pt.sealedAt) || (e.type === "vote" && e.at > pt.sealedAt && e.outcome && e.outcome.type === "none"));
     return rtDone ? T("Breakfast (the poison)", "The first Round Table is over: reveal who was poisoned.") : T("Round Table (Start vote)", "Someone has been poisoned. They die after this Round Table, unless a Traitor is banished.");
   }
-  if (fireOpen()) return T("Fire Pit", `${n} players are left.`);
+  if (fireOpen()) return T("Fire Pit", k || baseGame() ? `${n} players are left.` : "Every Traitor is gone and nobody can be revived, so go straight to the Fire Pit: the players decide whether to end the game.");
   const hs = hauntState();
   if (hs && hs.id && !living.includes(hs.id)) return T("Round Table (Start vote)", `A haunting: the ghost of ${nameOf(hs.id)} casts the first vote at this regular banishment.`);
   if (baseGame()){
@@ -4484,10 +4524,11 @@ function recommendNext(){
     return !last ? T("Turret", "Night 1.") : lastWasNight ? T("Round Table (Start vote)", n <= fireAt() + 1 ? "The last banishment before the Fire Pit." : "Nights and Round Tables alternate.") : T("Turret", "Next is a night.");
   }
   if (!k && canRevive) return T("Revive", "No Traitors are left, so the revived player returns as a Traitor.");
+  if (!k) return T("Fire Pit", "Every Traitor is gone and nobody can be revived, so go straight to the Fire Pit: the players decide whether to end the game.");
   const nightRec = () => {
     // A shield save shifts the count by one, so "the night at 9" also means a night at 10, and "at 7" one at 8.
     if (!blindHost() && !betrayalUsed() && !betrayalBlock() && k >= 4 && randomTraitors() && (n === 9 || n === 10) && sizePlan().betrayal9) return T("Betrayal (Special murders)", `The night at ${n} with all ${k} Traitors still in.`);
-    if (!blindHost() && !smallParty() && (n === 7 || n === 8) && k >= 3 && !cullUsed()) return T("The cull (Special murders)", `${k} Traitors at the final 7: they must murder one of their own, so 2 remain.`);
+    if (!blindHost() && !smallParty() && (n === 7 || n === 8) && k >= 3 && !cullUsed() && cullFits()) return T("The cull (Special murders)", `${k} Traitors at the final 7: they must murder one of their own, so 2 remain.`);
     if (!blindHost() && !betrayalUsed() && !betrayalBlock() && k === 2 && (smallParty() ? n <= 5 : ((n === 9 || n === 10) && !randomTraitors()))) return T("Betrayal (Special murders)", `${n} players and exactly 2 Traitors: the Betrayal's first chance.`);
     if (recruitRule() === "forced") return T("Turret", recruitWhy(n));
     return T("Turret", "Next is a night.");
@@ -4520,13 +4561,21 @@ function recommendNext(){
   // The special rounds always begin after a Round Table.
   const started = plan.order.length > 0 && nextSpecial(plan.order, ev) !== plan.order[0];
   const openingDone = started || ((plan.openLeft ? n <= plan.openLeft : elims >= plan.openOut) && !lastWasNight);
-  const next = nextSpecial(plan.order, ev);
-  if (openingDone && next && n > fp){
+  // No special rounds from the final 7 on, even if some were skipped: the end game takes over.
+  const next = n > Math.max(fp, 7) ? nextSpecial(plan.order, ev) : null;
+  if (openingDone && next){
     const names = { plain: "Murder in plain sight (Special murders)", chain: "Safety Chain (Special murders)", double: "Double banishment", dm: "Double murder (Special murders)" };
     const first = !started, lastOne = plan.order[plan.order.length - 1] === next && plan.order.filter(o => o === next).length === 1;
     const lead = first ? (plan.openLeft ? `${n} players are left: the special rounds begin. ` : `${elims} players are out: the special rounds begin. `) : lastOne ? "The last special round. " : "Next special round. ";
     const why = { plain: lead + "The Traitors get a task.", chain: lead + "Murder from the unsafe.", double: lead + "The two with the most votes leave.", dm: lead + "Two Faithful are murdered, one shortlist each." };
     if (next === "rt") return T("Round Table (Start vote)", "Between special rounds comes a regular banishment.");
+    // Never a double banishment with 2 or fewer Traitors left: a special Round Table this game hasn't used takes its place.
+    if (next === "double" && k <= 2){
+      const alt = SP_TABLES.find(x => !specialUsed(x) && !plan.order.includes(x)) || null;
+      const why0 = `Only ${k} Traitor${k === 1 ? " is" : "s are"} left, so there's no double banishment: `;
+      if (alt) return { ...T(SP_NAME[alt] + " (Special Round Table)", why0 + "this game swaps in the " + SP_NAME[alt].toLowerCase() + " instead. " + SP_DESC[alt]), swapDouble: true, sub: alt };
+      return { ...T("Round Table (Start vote)", why0 + "a regular banishment instead."), swapDouble: true, sub: null };
+    }
     if (SP_TABLES.includes(next)) return T(SP_NAME[next] + " (Special Round Table)", lead + SP_DESC[next]);
     if (next === "marked" && !lone && markedShort()){
       const sub = markedSub(plan.order), why0 = "Too few players who got votes at the last Round Table are left for The Marked, so ";
@@ -4543,6 +4592,14 @@ function recommendNext(){
     const clash = n <= 11 && (lastWasNight ? n % 2 === 1 : n % 2 === 0);
     if ((clash && n <= plan.reviveAt + 1) || n <= plan.reviveAt - 2) return T("Revive", plan.order.length ? `The special rounds are done and ${n} players are left: time for the revive.` : `${n} players are left: time for the revive.`);
   }
+  // With the revive off nothing re-aligns the count, so from 11 down (after the special rounds) the site keeps
+  // Round Tables on even counts and nights on odd ones: when they fall out of step (a shield save, a recruit night,
+  // or simply no revive), two of the same come in a row. That keeps the last step a banishment at 6 and the Fire Pit at 5.
+  if (reviveOff() && openingDone && !next && n > fp && n <= 11){
+    const wantRT = n % 2 === 0;
+    if (wantRT && !lastWasNight) return T("Round Table (Start vote)", "Two Round Tables in a row: with no revive, this keeps the final banishment at 6 and the Fire Pit at 5.");
+    if (!wantRT && lastWasNight){ const r = nightRec(); return { ...r, why: "Two nights in a row: with no revive, this keeps the final banishment at 6 and the Fire Pit at 5. " + r.why }; }
+  }
   // Nights and Round Tables always alternate. If a shield save has shifted the count, the Fire Pit simply
   // waits for the next Round Table (see fireOpen), so the last step before it is still a banishment.
   return lastWasNight ? T("Round Table (Start vote)", n === 6 ? "The final 6 is always a banishment." : n <= fireAt() ? "One more banishment before the Fire Pit." : "Nights and Round Tables alternate.") : nightRec();
@@ -4558,8 +4615,8 @@ const PLAN_OPEN = { 20: 4, 19: 4, 18: 2, 17: 2, 16: 4, 15: 2, 14: 2, 13: 2, 12: 
 // This game's order, drawn at the start: special nights shuffled among the night slots, special banishments
 // among the banishment slots, so nights and Round Tables still alternate. The double murder never comes first.
 // At 12, 13, 15 and 17 a coin flip picks murder in plain sight or the Safety Chain.
-function drawSpecialOrder(n){
-  const base = PLAN_ORDERS[n <= 20 ? Math.max(11, n) : n % 2 ? 19 : 20].slice();
+function drawSpecialOrder(n, noRev){
+  const base = PLAN_ORDERS[n <= 20 ? Math.max(11, n === 13 && noRev ? 12 : n) : n % 2 ? 19 : 20].slice();
   // The special nights are drawn from the pool: murder in plain sight, the Safety Chain, the death list,
   // The Marked and the haunting. Each Round Table between them becomes a special Round Table
   // (secret ballot, savior vote or showdown). The double banishment and double murder stay as they are.
@@ -4584,27 +4641,34 @@ function sizePlanBase(N){
   // Under 11 with small party mode off: no special rounds. Even sizes get a revive, placed where it keeps
   // nights and Round Tables alternating down to a banishment at 6 (odd sizes line up without one).
   if (N < 11) return { N, order: [], openOut: 2, reviveAt: N % 2 ? 0 : 8, betrayal9: false };
-  if (N <= 20){ const M = Math.max(11, N); return { N, order: PLAN_ORDERS[M], openOut: PLAN_OPEN[M], reviveAt: N >= 14 ? 10 : N >= 12 ? 8 : 0, betrayal9: N >= 14 }; }
-  return { N, order: PLAN_ORDERS[N % 2 ? 19 : 20], openLeft: 16, reviveAt: 10, betrayal9: true };   // odd sizes use 19's order
+  const noRev = reviveOff();
+  if (N <= 20){ const M = Math.max(11, N === 13 && noRev ? 12 : N); return { N, order: PLAN_ORDERS[M], openOut: PLAN_OPEN[M], reviveAt: noRev ? 0 : N >= 14 ? 10 : N >= 12 ? 8 : 0, betrayal9: N >= 14 }; }
+  return { N, order: PLAN_ORDERS[N % 2 ? 19 : 20], openLeft: 16, reviveAt: noRev ? 0 : 10, betrayal9: true };   // odd sizes use 19's order
 }
 // Which special round is next, read from what has happened so far.
+// Each planned slot is filled by the earliest special round of the same kind (night or Round Table) played after
+// the slot before it, so if the host runs a different special round than the plan suggested, it takes that slot.
+// A slot whose own round has already been played elsewhere suggests one that hasn't been used yet instead.
+const SPECIAL_NIGHT_KEYS = ["plain", "chain", "dm"].concat(SP_NIGHTS), SPECIAL_TABLE_KEYS = ["double"].concat(SP_TABLES);
+const spKind = s => s === "rt" ? "rt" : SPECIAL_NIGHT_KEYS.includes(s) ? "night" : "table";
+function spEventKey(e){
+  if (e.type === "night") return e.mode === "dmurder" ? "dm" : ["plain", "chain"].concat(SP_NIGHTS).includes(e.mode) ? e.mode : null;
+  if (e.type === "vote" && !e.revote && !e.endgame) return e.double ? "double" : e.special && SP_TABLES.includes(e.special) ? e.special : e.special ? null : "rt";
+  return null;
+}
+const specialUsed = s => s === "plain" ? mipsUsed() : s === "chain" ? chainUsed() : s === "double" ? doubleUsed() : s === "dm" ? dmUsed() : spUsed(s);
 function nextSpecial(order, ev){
+  const keyed = ev.map((e, j) => ({ j, k: spEventKey(e) })).filter(x => x.k);
   let ptr = -1;
   for (const s of order){
-    if (s === "rt"){
-      const i = ev.findIndex((e, j) => j > ptr && e.type === "vote" && !e.revote && !e.double && !e.endgame && !e.special);
-      if (i < 0) return "rt"; ptr = i;
-    } else if (SP_NIGHTS.includes(s) || SP_TABLES.includes(s)){
-      if (!spUsed(s)) return s;
-      const i = ev.findIndex((e, j) => j > ptr && (SP_NIGHTS.includes(s) ? e.type === "night" && e.mode === s : e.type === "vote" && e.special === s && !e.revote));
-      if (i >= 0) ptr = i;
-    } else {
-      const used = s === "plain" ? mipsUsed() : s === "chain" ? chainUsed() : s === "double" ? doubleUsed() : dmUsed();
-      if (!used) return s;
-      const i = s === "double" ? ev.findIndex((e, j) => j > ptr && e.type === "vote" && e.double)
-        : ev.findIndex((e, j) => j > ptr && e.type === "night" && e.mode === (s === "dm" ? "dmurder" : s));
-      if (i >= 0) ptr = i;
-    }
+    const kind = spKind(s);
+    const hit = keyed.find(x => x.j > ptr && spKind(x.k) === kind);
+    if (hit){ ptr = hit.j; continue; }
+    if (kind === "rt" || !specialUsed(s)) return s;
+    // This slot's round was already played in another slot: offer an unused one of the same kind.
+    const pool = order.concat(kind === "night" ? SP_NIGHTS.concat(["plain", "chain"]) : SP_TABLES.concat(["double"]));
+    const alt = pool.find(x => x !== "rt" && spKind(x) === kind && !specialUsed(x));
+    if (alt) return alt;
   }
   return null;
 }
@@ -4637,6 +4701,7 @@ function recGoBtn(r){
 async function goRecommended(){
   const r = recommendNext(); if (!r || voteBusy() || turretOrMurderBusy()) return;
   if (r.swap) await swapMarked(r.sub).catch(()=>{});
+  if (r.swapDouble) await swapDouble(r.sub).catch(()=>{});
   const t = r.title;
   if (t.startsWith("Breakfast")) return startMurder();
   if (t.startsWith("Turret")) return startTurret();
@@ -5566,7 +5631,7 @@ function renderPowers(force){
       <div class="choices">${living.map(id => `<button class="choice" type="button" data-blindgive="shield" data-id="${escapeHtml(id)}">${portraitThumb(id)}<span>${escapeHtml(nameOf(id))}</span></button>`).join("")}</div>
       ${smallParty() ? "" : `<h3 style="margin-top:12px">The Dagger</h3><p style="margin:0;max-width:60ch;margin-inline:auto">Tap a player to give them the Dagger. Only one player can hold it, so anyone else's is taken away.</p>
       <div class="choices">${living.map(id => `<button class="choice" type="button" data-blindgive="dagger" data-id="${escapeHtml(id)}">${portraitThumb(id)}<span>${escapeHtml(nameOf(id))}</span></button>`).join("")}</div>`}
-      ${gameState().started ? `<h3 style="margin-top:12px" id="reviveSection">Revive</h3>
+      ${gameState().started && reviveOff() ? `<h3 style="margin-top:12px" id="reviveSection">Revive</h3><p class="muted" style="margin:0">The revive is off for this game.</p>` : gameState().started ? `<h3 style="margin-top:12px" id="reviveSection">Revive</h3>
       ${ghostMeta().reviveUsed ? `<p class="muted" style="margin:0">Used: ${escapeHtml(nameOf(ghostMeta().revived))} came back.</p>`
         : rvoteLive() ? `<p style="margin:0">The revive vote is open: ${rvoteTally().inCount} of ${(rvoteState().candidates || []).length} votes are in.</p><div class="acts"><button class="btn small solid" type="button" data-powers="rvote-close">Close the vote and revive</button></div>`
         : reviveIds().length ? `<p class="muted" style="margin:0">The eliminated players who can come back vote on their phones for who returns.</p><div class="acts">${reviveIds().length === 1 ? `<button class="btn small solid" type="button" data-powers="rvote-one">Revive the one eligible player</button>` : `<button class="btn small solid" type="button" data-powers="rvote-start">Start the revive vote</button>`}</div>`
@@ -5583,7 +5648,7 @@ function renderPowers(force){
     <p class="muted" style="margin:0">${living.filter(hasDagger).length ? `Held by ${namesList(living.filter(hasDagger))} (${DAGGER_VOTES - ((P[living.filter(hasDagger)[0]] || {}).daggerSeen || 0)} votes left).` : "Nobody holds the Dagger."} Tap a player to give or take it.</p>
     <div class="choices">${living.map(id => `<button class="choice" type="button" data-dagger="${escapeHtml(id)}" aria-pressed="${hasDagger(id)}">${portraitThumb(id)}<span>${escapeHtml(nameOf(id))}${hasDagger(id) ? " · dagger" : ""}</span></button>`).join("")}</div>`}
     ${betrayalPanelHtml()}
-    ${gameState().started ? `<h3 style="margin-top:12px" id="reviveSection">Revive</h3>
+    ${gameState().started && reviveOff() ? `<h3 style="margin-top:12px" id="reviveSection">Revive</h3><p class="muted" style="margin:0">The revive is off for this game.</p>` : gameState().started ? `<h3 style="margin-top:12px" id="reviveSection">Revive</h3>
     <p style="margin:0;max-width:60ch;margin-inline:auto">Bring one eliminated player back into the game. The eliminated players vote on their phones for who returns (not for themselves); a tie is settled at random. ${microParty() ? "In a 5–6 player game the one who returns has a 1 in 3 chance of coming back as a Traitor. If no Traitors are left, they always return as a Traitor; if 2 Traitors are still in the game, they always return Faithful." : "The one who returns has a 1 in 6 chance of coming back as a Traitor. If no Traitors are left, they always return as a Traitor; if 2 Traitors are still in the game, they always return Faithful."} Only you and they learn which. Once per game.</p>
     ${ghostMeta().reviveUsed
       ? `<p class="muted" style="margin:0">Used: ${escapeHtml(nameOf(ghostMeta().revived))} came back as ${ghostMeta().revivedAs === "traitor" ? "a Traitor" : "Faithful"}.</p>`
@@ -6335,6 +6400,10 @@ const smallParty = () => isTrial()
   : !!(game.started ? game.smallParty : allPlayers().length <= SMALL_PARTY_MAX);
 const chainLeft = () => smallParty() ? 3 : livingIds().length <= 10 ? 4 : 6;
 const baseChosen = () => isTrial() ? !!trialGame.baseSetting : !!(baseSetting && baseSetting.on);
+// The revive is optional (on by default). Games of 5–6 players keep it: their fixed script is built around it.
+// With it off, the plan is rebalanced: 13 players run the 12-player plan, and at 14–15 the cull comes whenever the game started with 3+ Traitors.
+const reviveChosen = () => isTrial() ? trialGame.reviveSetting !== false : !(reviveSetting && reviveSetting.on === false);
+const reviveOff = () => !!gameState().noRevive;
 // Base game: murders, Round Tables, recruitment and the Fire Pit. No special rounds, revive, Betrayal, cull
 // or Secret Traitor. Shield votes still run each night. If every Traitor is banished, a new one is chosen
 // in secret at the next Turret, so the game never ends early.
@@ -6480,7 +6549,7 @@ async function startGhostVote(){
 
 /* ----- revive: once per game, a ghost returns. 1 in 6 come back as a Traitor ----- */
 async function revivePlayer(id){
-  if (ghostMeta().reviveUsed) return;
+  if (ghostMeta().reviveUsed || reviveOff()) return;
   if (!reviveIds().includes(id)) return;
   // No Traitors left: the revived player always returns as a Traitor.
   // 2 or more Traitors still in: they always return Faithful. Otherwise, a 1 in 6 chance.
@@ -6528,7 +6597,7 @@ function rvoteTally(){
 }
 async function startReviveVote(){
   if (poisonBlocked()) return;
-  if (ghostMeta().reviveUsed || rvoteLive()) return;
+  if (ghostMeta().reviveUsed || rvoteLive() || reviveOff()) return;
   const ids = reviveIds(); if (ids.length < 2) return;
   await putRvote({ game: svGame(), round: Date.now(), open: true, candidates: ids, startedAt: Date.now() });
   toast("The revive vote is open");
