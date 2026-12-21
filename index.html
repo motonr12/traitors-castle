@@ -772,7 +772,7 @@ let photoData = null;
 let pendingRemove = null;
 let subsStarted = false;
 let game = { started:false }, roles = {}, myRole = null;   // live game
-let statusAt = {}, statusRoles = {}, myAllies = [], myRecruitedRound = null, myRevivedRound = null;                        // revealed roles, fellow traitors
+let statusAt = {}, statusRoles = {}, statusSecretT = {}, myAllies = [], myRecruitedRound = null, myRevivedRound = null;                        // revealed roles, fellow traitors
 let liveVote = null, liveVotes = {}, myLiveVote = null;     // voting
 let gbConfirm = null, revealed = false, hideRoles = false;  // local UI state
 let liveRvote = null, rvKey = "";   // the revive vote (see "the revive vote" below)
@@ -1626,8 +1626,8 @@ function startSubs(){
     renderWall();
   }, ()=>{});
   db.collection("status").onSnapshot(s => {
-    statuses = {}; statusRoles = {}; statusAt = {};
-    s.docs.forEach(d => { if (d.exists){ const v = d.data(); statuses[d.id] = v.state; statusAt[d.id] = v.at || 0; if (v.role) statusRoles[d.id] = v.role; } });
+    statuses = {}; statusRoles = {}; statusAt = {}; statusSecretT = {};
+    s.docs.forEach(d => { if (d.exists){ const v = d.data(); statuses[d.id] = v.state; statusAt[d.id] = v.at || 0; if (v.role) statusRoles[d.id] = v.role; if (v.role && v.secretT) statusSecretT[d.id] = true; } });
     renderWall();
   }, ()=>{});
   db.doc("game/vote").onSnapshot(s => { liveVote = s.exists ? s.data() : null; renderWall(); }, ()=>{});
@@ -1992,6 +1992,7 @@ $("gameBar").addEventListener("click", e => {
   else if (a === "rec-go") goRecommended().catch(() => toast("That didn't save. Try again."));
   else if (a === "double") startDouble();
   else if (a === "announce"){ $("announceComposer").hidden = false; $("announceText").value = (announceState() || {}).active ? announceState().text : ""; $("announceText").focus(); }
+  else if (a === "secret-note-ok"){ if (isTrial()){ trialGame.secretT = { ...trialGame.secretT, noteSeen: true }; saveTrial(); renderWall(); } else db.doc("host/secretT").set({ noteSeen: true }, { merge: true }).catch(() => toast("That didn't save. Try again.")); }
   else if (a === "groups"){ groupsOpen = !groupsOpen; groupEdit = null; renderWall(); if (groupsOpen) requestAnimationFrame(() => $("groupsPanel").scrollIntoView({ behavior: "smooth", block: "nearest" })); }
   else if (a === "screen-toggle") setScreenSetting(!screenOn()).catch(()=> toast("That didn't save. Try again."));
   else if (a === "revive-open"){ powersOpen = true; renderWall(); requestAnimationFrame(() => { const r = document.getElementById("reviveSection"); (r || $("powersStage")).scrollIntoView({ behavior: "smooth", block: "center" }); }); }
@@ -2816,7 +2817,11 @@ function escapeHtml(s){ return String(s).replace(/[&<>"']/g, c => ({"&":"&amp;",
 
 async function setStatus(id, state, opts){
   const hide = !!(opts && opts.hideRole);
-  if (state && gameState().started && secretT() && secretT().active && roleMap()[id] === "traitor") setTimeout(() => endSecret().catch(()=>{}), 0);
+  if (state && gameState().started && secretT() && secretT().active && roleMap()[id] === "traitor"){
+    const caught = secretT().id === id;   // the Secret Traitor themselves, eliminated before the others knew them
+    if (caught){ if (isTrial()) trialGame.secretT = { ...trialGame.secretT, caughtId: id }; else { hostSecretT = { ...hostSecretT, caughtId: id }; db.doc("host/secretT").set({ caughtId: id }, { merge: true }).catch(()=>{}); } }
+    setTimeout(() => endSecret(null, caught ? "caught" : "traitorOut").catch(()=>{}), 0);
+  }
   if (state && gameState().started && !allStatus()[id]) await logEvent({ type:"elim", id, state, role: roleMap()[id] || null });
   if (isTrial()){
     trialGame.hidden = trialGame.hidden || {};
@@ -2834,7 +2839,7 @@ async function setStatus(id, state, opts){
 }
 async function revealRole(id){
   if (isTrial()){ if (trialGame.hidden) delete trialGame.hidden[id]; saveTrial(); renderWall(); return; }
-  try { await db.doc("status/"+id).update({ role: roles[id] || null }); }
+  try { await db.doc("status/"+id).update({ role: roles[id] || null, ...((hostSecretT || {}).caughtId === id ? { secretT: true } : {}) }); }
   catch(_){ toast("The role couldn't be revealed. Try again."); }
 }
 async function removePlayer(id){
@@ -2866,6 +2871,13 @@ $("resetYes").addEventListener("click", async ()=> {
 });
 
 /* ---------- revealed roles and fellow traitors ---------- */
+// A Secret Traitor eliminated before the other Traitors knew them is revealed as "the Secret Traitor".
+function wasSecretT(id){
+  if (!revealedRole(id)) return false;
+  if (isTrial()) return (trialGame.secretT || {}).caughtId === id;
+  return !!statusSecretT[id];
+}
+const roleWords = (id, r) => r === "traitor" ? (wasSecretT(id) ? "the Secret Traitor" : "a Traitor") : "Faithful";
 function revealedRole(id){
   const fp = fireState();
   if (fp && fp.phase === "finale"){ if (fp.allRoles && fp.allRoles[id]) return fp.allRoles[id]; if (fp.revealed && fp.revealed[id]) return fp.revealed[id]; }
@@ -3305,9 +3317,9 @@ function talliesHtml(revealed){
 }
 function roleLine(v, id, showRole){
   const name = escapeHtml(nameOf(id)), r = revealedRole(id);
-  if (v.endgame || v.secretRole) return r ? `<div class="verdict role-${r}">${name} was… ${r === "traitor" ? "a Traitor" : "Faithful"}.</div>` : `<p class="muted" style="margin:0">${v.endgame ? "This is the endgame." : `We're down to the final ${v.voters.length}.`} ${name}'s role stays secret until the very end.</p>`;
+  if (v.endgame || v.secretRole) return r ? `<div class="verdict role-${r}">${name} was… ${roleWords(id, r)}.</div>` : `<p class="muted" style="margin:0">${v.endgame ? "This is the endgame." : `We're down to the final ${v.voters.length}.`} ${name}'s role stays secret until the very end.</p>`;
   if (!showRole) return "";
-  return r ? `<div class="verdict role-${r}">${name} was… ${r === "traitor" ? "a Traitor" : "Faithful"}.</div>` : `<p class="muted" style="margin:0">${name}, before you leave the castle, the host will reveal your role.</p>`;
+  return r ? `<div class="verdict role-${r}">${name} was… ${roleWords(id, r)}.</div>` : `<p class="muted" style="margin:0">${name}, before you leave the castle, the host will reveal your role.</p>`;
 }
 function verdictHtml(v, showRole){
   const imm = v.immune ? `<p class="immunity-note" style="margin:0">${escapeHtml(nameOf(v.immune))} played Immunity. Votes against them did not count.</p>` : "";
@@ -3377,11 +3389,11 @@ function verdictCore(v, showRole){
     : `<div class="verdict">${o.decided ? `The host has broken the tie. ${name} is banished.` : `With ${o.votes} vote${o.votes > 1 ? "s" : ""}, ${name} has been banished.`}</div>`;
   if (v.endgame || v.secretRole){
     const r = revealedRole(o.id);
-    html += r ? `<div class="verdict role-${r}">${name} was… ${r === "traitor" ? "a Traitor" : "Faithful"}.</div>`
+    html += r ? `<div class="verdict role-${r}">${name} was… ${roleWords(o.id, r)}.</div>`
       : `<p class="muted" style="margin:0">${v.endgame ? "This is the endgame." : `We're down to the final ${v.voters.length}.`} ${name}'s role stays secret until the very end.</p>`;
   } else if (showRole){
     const r = revealedRole(o.id);
-    if (r) html += `<div class="verdict role-${r}">${name} was… ${r === "traitor" ? "a Traitor" : "Faithful"}.</div>`;
+    if (r) html += `<div class="verdict role-${r}">${name} was… ${roleWords(o.id, r)}.</div>`;
     else html += `<p class="muted" style="margin:0">${name}, before you leave the castle, the host will reveal your role.</p>`;
   }
   return html;
@@ -3994,7 +4006,7 @@ async function submitDoubleVote(){
 }
 async function startCull(){
   if (poisonBlocked()) return;
-  await endSecret().catch(()=>{});
+  await endSecret(null, "cull").catch(()=>{});
   if (turretOrMurderBusy() || voteBusy()) return;
   const R = roleMap(), traitors = livingIds().filter(id => R[id] === "traitor");
   if (traitors.length < 2){ toast("The cull needs at least 2 Traitors"); return; }
@@ -4008,7 +4020,7 @@ async function startCull(){
 
 async function startBetrayal(){
   if (poisonBlocked()) return;
-  await endSecret().catch(()=>{});
+  await endSecret(null, "betrayal").catch(()=>{});
   if (betrayalUsed() || betrayalBlock() || turretOrMurderBusy() || voteBusy()) return;
   const R = roleMap(), living = livingIds();
   const traitors = living.filter(id => R[id] === "traitor"), candidates = living.filter(id => R[id] === "faithful");
@@ -4219,7 +4231,7 @@ async function startTurret(){
   if (!candidates.length){ toast("There are no Faithful left to murder"); return; }
   const rule = recruitRule();
   const mode = rule === "forced" ? "recruit" : rule === "optional" ? "pending" : "murder";
-  if (mode !== "murder") await endSecret().catch(()=>{});   // a recruitment brings the Traitors together
+  if (mode !== "murder") await endSecret(null, "recruit").catch(()=>{});   // a recruitment brings the Traitors together
   trialPicks = {};
   try {
     // With 10 or fewer players left, a recruit night also has a murder. The new recruit has no say in it.
@@ -4741,7 +4753,13 @@ function nextSpecial(order, ev){
   }
   return null;
 }
-function recommendHtml(){
+// Stays in the host's bar until they tap OK, so the Secret Traitor's reveal isn't missed.
+function secretNoteHtml(){
+  const s = secretT();
+  return s && s.note && !s.noteSeen && gameState().started ? `<span class="recommend"><span class="kicker">Secret Traitor</span> <b>${escapeHtml(s.note)}</b> <button class="btn small" type="button" data-act="secret-note-ok">OK</button></span>` : "";
+}
+function recommendHtml(){ return secretNoteHtml() + recommendHtml_(); }
+function recommendHtml_(){
   const r = recommendNext(); if (!r) return "";
   if (blindHost()){
     // Only the step itself: no reasons and no order, since those can give away the Traitors' numbers.
@@ -5110,7 +5128,7 @@ async function applyBreakfast(m, plan){
   }
   for (const sv of (plan.savedAll || (plan.saved ? [plan.saved] : []))) await setPower(sv, { ...(powersMap()[sv] || {}), shield: false, savedRound: m.round });
   if (plan.recruit && !plan.recruitDone) await applyRecruit(plan.recruit, m.round);
-  if (plan.secretHit) await endSecret().catch(()=>{});
+  if (plan.secretHit) await endSecret(null, "plain").catch(()=>{});
   // The poisoned night is logged where it happened: before the first Round Table.
   if (plan.poison) await bumpStats(s => { const ev = s.events || []; const tail = ev.splice(n0); let i = ev.findIndex(e => (e.at || 0) > plan.poison.sealedAt); if (i < 0) i = ev.length; ev.splice(i, 0, ...tail.map(e => ({ ...e, at: plan.poison.sealedAt }))); s.events = ev; }).catch(()=>{});
   await expireShields(m.startedAt);
@@ -5718,7 +5736,7 @@ function renderPowers(force){
     <div class="choices">${living.map(id => `<button class="choice" type="button" data-dagger="${escapeHtml(id)}" aria-pressed="${hasDagger(id)}">${portraitThumb(id)}<span>${escapeHtml(nameOf(id))}${hasDagger(id) ? " · dagger" : ""}</span></button>`).join("")}</div>`}
     ${betrayalPanelHtml()}
     ${gameState().started && reviveOff() ? `<h3 style="margin-top:12px" id="reviveSection">Revive</h3><p class="muted" style="margin:0">The revive is off for this game.</p>` : gameState().started ? `<h3 style="margin-top:12px" id="reviveSection">Revive</h3>
-    <p style="margin:0;max-width:60ch;margin-inline:auto">Bring one eliminated player back into the game. The eliminated players vote on their phones for who returns (not for themselves); a tie is settled at random. ${microParty() ? "In a 5–6 player game the one who returns has a 1 in 3 chance of coming back as a Traitor. If no Traitors are left, they always return as a Traitor; if 2 Traitors are still in the game, they always return Faithful." : "The one who returns has a 1 in 6 chance of coming back as a Traitor. If no Traitors are left, they always return as a Traitor; if 2 Traitors are still in the game, they always return Faithful."} Only you and they learn which. Once per game.</p>
+    <p style="margin:0;max-width:60ch;margin-inline:auto">Bring one eliminated player back into the game. The eliminated players vote on their phones for who returns (not for themselves); a tie is settled at random. ${microParty() ? "In a 5–6 player game the one who returns has a 1 in 3 chance of coming back as a Traitor. If no Traitors are left, they always return as a Traitor; if 2 Traitors are still in the game, they always return Faithful." : startSize() > SMALL_PARTY_MAX && !smallParty() ? "The fewer Traitors are left, the likelier the one who returns comes back as a Traitor: always with none left, a 50% chance with 1 left, 1 in 3 with 2 left, 1 in 10 with 3 left, and never with all 4 still in." : "The one who returns has a 1 in 6 chance of coming back as a Traitor. If no Traitors are left, they always return as a Traitor; if 2 Traitors are still in the game, they always return Faithful."} Only you and they learn which. Once per game.</p>
     ${ghostMeta().reviveUsed
       ? `<p class="muted" style="margin:0">Used: ${escapeHtml(nameOf(ghostMeta().revived))} came back as ${ghostMeta().revivedAs === "traitor" ? "a Traitor" : "Faithful"}.</p>`
       : rvoteLive()
@@ -6495,14 +6513,19 @@ function secretMidReached(){
   const o = drawnOrder(); if (!o || !o.length) return false;
   return specialsDone(o, statsNow().events || []) >= Math.max(1, Math.floor(o.length / 2));
 }
-function checkSecretMid(){ const s = secretT(); if (s && s.active && gameState().started && secretMidReached()) endSecret().catch(()=>{}); }
+function checkSecretMid(){ const s = secretT(); if (s && s.active && gameState().started && secretMidReached()) endSecret(null, "mid").catch(()=>{}); }
 const knowsSecretOut = () => isTrial() ? (() => { const s = trialGame.secretT; return !!(s && s.active && s.id !== TRIAL_ME && trialGame.roles[TRIAL_ME] === "traitor"); })() : !!(myRoleDoc && myRoleDoc.secretOut) && !amSecret();
-async function endSecret(extra){
+async function endSecret(extra, why){
   const s = secretT(); if (!s || !s.active) return;
+  // Tell the host. A blind host (who is playing) isn't told who it is.
+  const who = blindHost() ? "The Secret Traitor" : `The Secret Traitor, ${nameOf(s.id)},`;
+  const reason = why === "caught" ? " They were eliminated before the others knew them." : why === "traitorOut" ? " A Traitor was eliminated." : why === "mid" ? " The predetermined point in the game was reached." : why === "plain" ? " They were targeted in murder in plain sight." : why === "recruit" ? " A recruitment brought the Traitors together." : why === "cull" ? " The cull brings the Traitors together." : why === "betrayal" ? " The Betrayal brings the Traitors together." : "";
+  const note = `${who} has been revealed to the other Traitors.${reason}`;
+  toast(note);
   const R = roleMap(), all = Object.keys(R).filter(id => R[id] === "traitor");
   if (extra && !all.includes(extra)) all.push(extra);
-  if (isTrial()){ trialGame.secretT = { ...s, active: false, endedAt: Date.now() }; saveTrial(); renderWall(); return; }
-  await db.doc("host/secretT").set({ ...s, active: false, endedAt: Date.now() });
+  if (isTrial()){ trialGame.secretT = { ...trialGame.secretT, active: false, endedAt: Date.now(), note, noteSeen: false }; saveTrial(); renderWall(); return; }
+  await db.doc("host/secretT").set({ ...s, ...(hostSecretT || {}), active: false, endedAt: Date.now(), note, noteSeen: false });
   const at = Date.now();
   await Promise.all(all.map(id => db.doc("roles/" + id).set({ ...(roles[id] === "traitor" ? {} : {}), role: "traitor", allies: all.filter(x => x !== id), secret: false, secretOut: false,
     secretNews: { at, secret: s.id } }, { merge: true })));
@@ -6616,14 +6639,17 @@ async function startGhostVote(){
   catch(_){ toast("The ghost vote couldn't start. Try again."); }
 }
 
-/* ----- revive: once per game, a ghost returns. 1 in 6 come back as a Traitor ----- */
+/* ----- revive: once per game, a ghost returns, sometimes as a Traitor (odds depend on the Traitors left) ----- */
 async function revivePlayer(id){
   if (ghostMeta().reviveUsed || reviveOff()) return;
   if (!reviveIds().includes(id)) return;
   // No Traitors left: the revived player always returns as a Traitor.
-  // 2 or more Traitors still in: they always return Faithful. Otherwise, a 1 in 6 chance.
-  const R0 = roleMap(), traitorsIn = livingIds().filter(x => R0[x] === "traitor").length;
-  const newRole = traitorsIn === 0 ? "traitor" : traitorsIn >= 2 ? "faithful" : Math.floor(Math.random() * (microParty() ? 3 : 6)) === 0 ? "traitor" : "faithful";
+  // Small party (10 or fewer): 2 or more Traitors still in, always Faithful; 1 in, a 1 in 6 chance (1 in 3 at 5–6).
+  // 11 or more: the fewer Traitors left, the likelier a Traitor returns: 1 left 50%, 2 left 1 in 3, 3 left 10%, 4 left never.
+  const R0 = roleMap(), traitorsIn = livingIds().filter(x => R0[x] === "traitor" && x !== id).length;
+  const big = startSize() > SMALL_PARTY_MAX && !smallParty();
+  const pT = traitorsIn === 0 ? 1 : big ? ({ 1: 1 / 2, 2: 1 / 3, 3: 0.1 }[traitorsIn] || 0) : traitorsIn >= 2 ? 0 : microParty() ? 1 / 3 : 1 / 6;
+  const newRole = Math.random() < pT ? "traitor" : "faithful";
   const round = Date.now();
   try {
     await setGhostMeta({ reviveUsed: true, revived: id, revivedAs: newRole });
