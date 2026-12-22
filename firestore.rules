@@ -1,0 +1,83 @@
+rules_version = '2';
+// Security rules for The Traitors Castle.
+// Paste this whole file into Firebase console > Firestore Database > Rules, then press Publish.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() { return request.auth != null; }
+    function me() { return request.auth.uid; }
+    function isHost() { return signedIn() && exists(/databases/$(database)/documents/hosts/$(me())); }
+    function memberDoc() { return /databases/$(database)/documents/members/$(me()); }
+    function isMember() { return signedIn() && (isHost() || exists(memberDoc())); }
+    function isPlayer() { return signedIn() && exists(memberDoc()) && get(memberDoc()).data.kind == "player"; }
+    function codes() { return get(/databases/$(database)/documents/private/codes).data; }
+    function self(id) { return signedIn() && me() == id; }
+
+    // First-time setup: whoever opens the site first chooses the codes and becomes the host.
+    match /meta/setup {
+      allow read: if signedIn();
+      allow create: if signedIn() && !exists(/databases/$(database)/documents/meta/setup);
+    }
+    // The real codes. Only hosts can read them; the rules below check entries against them.
+    match /private/codes {
+      allow read: if isHost();
+      allow create: if signedIn()
+        && !exists(/databases/$(database)/documents/private/codes)
+        && request.resource.data.owner == me();
+      allow update: if isHost();
+    }
+    // Entering the host code makes this device a host.
+    match /hosts/{uid} {
+      allow read: if self(uid);
+      allow create, update: if self(uid)
+        && exists(/databases/$(database)/documents/private/codes)
+        && request.resource.data.code == codes().host;
+      allow delete: if self(uid);
+    }
+    // Entering the player, community screen or trial code makes this device a member.
+    match /members/{uid} {
+      allow read: if self(uid) || isHost();
+      allow create, update: if self(uid)
+        && exists(/databases/$(database)/documents/private/codes)
+        && (
+          (request.resource.data.kind == "player" && request.resource.data.code == codes().player) ||
+          (request.resource.data.kind == "screen" && request.resource.data.code == codes().screen) ||
+          (request.resource.data.kind == "trial"  && request.resource.data.code == codes().trial)
+        );
+    }
+
+    // Shared game state: every member reads it, only hosts change it.
+    match /settings/{doc}  { allow read: if isMember(); allow write: if isHost(); }
+    match /status/{id}     { allow read: if isMember(); allow write: if isHost(); }
+    match /game/{doc}      { allow read: if isMember(); allow write: if isHost(); }
+
+    // Portraits: everyone sees them; each player edits only their own.
+    match /players/{id} {
+      allow read: if isMember();
+      allow write: if isHost() || (self(id) && isPlayer());
+    }
+
+    // Secrets each player sees only for themselves; only hosts write them.
+    match /roles/{id}  { allow read: if isHost() || self(id); allow write: if isHost(); }
+    match /turret/{id} { allow read: if isHost() || self(id); allow write: if isHost(); }
+    match /powers/{id} { allow read: if isHost() || self(id); allow write: if isHost(); }
+
+    // Private choices each player sends to the host: votes, Turret picks, Fire Pit and Safety Chain picks.
+    match /votes/{id}  { allow read: if isHost() || self(id); allow write: if isHost() || (self(id) && isPlayer()); }
+    match /tpicks/{id} { allow read: if isHost() || self(id); allow write: if isHost() || (self(id) && isPlayer()); }
+    match /fpicks/{id} { allow read: if isHost() || self(id); allow write: if isHost() || (self(id) && isPlayer()); }
+    match /cpicks/{id} { allow read: if isHost() || self(id); allow write: if isHost() || (self(id) && isPlayer()); }
+    match /ghost/{id}  { allow read: if isHost() || self(id); allow write: if isHost() || (self(id) && isPlayer()); }
+
+    // The upcoming game: anyone who opens the site sees the date and when each missive unseals.
+    match /teaser/{doc} { allow read: if signedIn(); allow write: if isHost(); }
+    // Each missive is handed out only once its time has come (the host can always read them).
+    match /missives/{id} {
+      allow read: if isHost() || (signedIn() && resource.data.at <= request.time);
+      allow write: if isHost();
+    }
+
+    // The host's own notes: the Turret, the breakfast plan, used special murders.
+    match /host/{doc} { allow read, write: if isHost(); }
+  }
+}

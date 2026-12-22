@@ -58,6 +58,42 @@ button,input{font:inherit}
 .gate{display:flex;flex-direction:column;align-items:center;gap:28px;padding-top:6vh}
 .gate form{display:flex;flex-direction:column;gap:14px;width:min(380px,100%)}
 .gate .hint{max-width:42ch;text-align:center;font-style:italic}
+/* Upcoming game: the gate's button and the teaser page */
+.upcoming-btn{width:min(380px,100%);display:flex;flex-direction:column;align-items:center;gap:2px;padding:14px 22px;box-shadow:0 0 0 4px var(--stone),0 0 0 5px rgba(201,163,92,.35)}
+.upcoming-btn small{font-family:var(--font-body);font-style:italic;letter-spacing:0;font-size:.85rem;color:var(--ash)}
+.upcoming-btn:hover small{color:var(--stone)}
+.teaser{max-width:520px;margin:0 auto;display:flex;flex-direction:column;gap:36px;padding-top:8px}
+.teaser .t-head{display:flex;flex-direction:column;align-items:center;gap:10px;text-align:center}
+.teaser .t-eyebrow{font-family:var(--font-display);letter-spacing:.32em;font-size:.8rem;color:var(--brass)}
+.teaser .t-head h2{font-size:clamp(2.4rem,9vw,3.4rem);line-height:1;letter-spacing:.03em}
+.teaser .t-when{margin:0;font-style:italic;color:var(--ash)}
+.teaser .t-count{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;text-align:center}
+.teaser .t-count div{border:1px solid rgba(201,163,92,.45);background:var(--stone-2);padding:12px 0 10px;display:flex;flex-direction:column;gap:2px}
+.teaser .t-count b{font-family:var(--font-display);font-weight:400;font-size:1.9rem;line-height:1;font-variant-numeric:tabular-nums}
+.teaser .t-count span{font-size:.7rem;letter-spacing:.18em;color:var(--brass)}
+.teaser .t-open{font-family:var(--font-display);font-size:1.6rem;text-align:center;color:var(--brass);margin:0}
+.teaser .t-missive{border:1px solid var(--brass);background:var(--stone-2);padding:28px 22px 24px;display:flex;flex-direction:column;gap:16px;box-shadow:0 0 0 4px var(--stone),0 0 0 5px rgba(201,163,92,.35)}
+.teaser .t-meta{display:flex;justify-content:space-between;align-items:baseline;gap:12px}
+.teaser .t-label{font-family:var(--font-display);letter-spacing:.22em;font-size:.78rem;color:var(--brass)}
+.teaser .t-small{font-size:.8rem;color:var(--ash)}
+.teaser .t-quote{margin:0;font-size:1.35rem;line-height:1.4;font-style:italic;white-space:pre-line}
+.teaser .t-sub{margin:0;font-size:.9rem;color:var(--ash);white-space:pre-line}
+.teaser .t-next{display:flex;align-items:center;gap:10px;padding-top:10px;border-top:1px solid rgba(201,163,92,.25);font-size:.85rem}
+.teaser .t-list{display:flex;flex-direction:column;gap:14px}
+.teaser .t-list h3,.teaser .t-sealed h3{font-family:var(--font-display);font-weight:400;letter-spacing:.22em;font-size:.78rem;color:var(--brass);text-align:center;margin:0}
+.teaser .t-past{border-top:1px solid rgba(201,163,92,.25);padding:14px 4px 0;display:flex;gap:14px}
+.teaser .t-past .n{font-family:var(--font-display);font-size:1.1rem;color:var(--brass-dim);width:32px;flex:none}
+.teaser .t-past p{margin:0;font-style:italic;line-height:1.4;white-space:pre-line}
+.teaser .t-sealed{display:flex;flex-direction:column;gap:10px}
+.teaser .t-sealed h3{color:var(--ash)}
+.teaser .t-seals{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:8px}
+.teaser .t-seals div{border:1px dashed rgba(201,163,92,.4);padding:14px 4px;display:flex;flex-direction:column;align-items:center;gap:6px;text-align:center}
+.teaser .t-foot{display:flex;flex-direction:column;align-items:center;gap:14px;text-align:center}
+.teaser .t-foot p{margin:0}
+.teaser .t-empty{text-align:center;font-style:italic;color:var(--ash);margin:0}
+.upcoming-form .m-row{border:1px dashed var(--brass-dim);padding:14px;display:flex;flex-direction:column;gap:10px}
+.upcoming-form textarea,.upcoming-form input{background:var(--stone);border:1px solid var(--brass-dim);color:var(--parchment);padding:10px 12px;border-radius:0;width:100%;min-width:0;font:inherit}
+.upcoming-form .m-head{display:flex;justify-content:space-between;align-items:center;gap:10px}
 
 /* Robing room (profile) */
 .robe{display:grid;grid-template-columns:minmax(0,260px) minmax(0,1fr);gap:40px;align-items:start;max-width:760px;margin:40px auto 0}
@@ -616,7 +652,11 @@ details.ghost-block > summary:focus-visible{outline:2px solid var(--parchment);o
       <p id="gateError" class="error" role="alert"></p>
       <button class="btn solid" type="submit" id="gateBtn">Enter the castle</button>
     </form>
+    <button class="btn upcoming-btn" type="button" id="upcomingBtn" hidden>Upcoming game<small id="upcomingWhen"></small></button>
   </section>
+
+  <!-- TEASER PAGE (the upcoming game) -->
+  <section id="teaserView" class="teaser" hidden aria-live="polite"></section>
 
   <!-- FIRST-TIME SETUP -->
   <section id="setup" class="gate" hidden>
@@ -742,6 +782,23 @@ details.ghost-block > summary:focus-visible{outline:2px solid var(--parchment);o
         <div class="field"><label for="recordsCode">Records code</label><input id="recordsCode" maxlength="24" spellcheck="false" placeholder="Anyone can see every profile"></div>
         <div class="field"><label for="recordsHostCode">Records-host code</label><input id="recordsHostCode" maxlength="24" spellcheck="false" placeholder="Rename, merge, delete profiles"></div>
         <div style="display:flex;align-items:flex-end"><button class="btn" type="submit">Save codes</button></div>
+      </form>
+      <form id="upcomingForm" class="upcoming-form" autocomplete="off" style="display:flex;flex-direction:column;gap:14px;border-top:1px solid var(--brass-dim);padding-top:18px">
+        <h3 style="font-size:1.1rem">Upcoming game</h3>
+        <p class="muted" style="margin:0">Set the date of the big game and an "Upcoming game" button appears on the castle's front page. It opens a teaser page with a countdown and your cryptic missives. Each missive stays sealed until its date, and the database won't hand it to anyone before then.</p>
+        <div class="row" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:16px">
+          <div class="field"><label for="upAt">Date and time</label><input id="upAt" type="datetime-local"></div>
+          <div class="field"><label for="upVenue">Where (optional)</label><input id="upVenue" maxlength="80" placeholder="Shown on the page once you add it"></div>
+          <div class="field"><label for="upDress">Dress code (optional)</label><input id="upDress" maxlength="80"></div>
+        </div>
+        <div id="upMissives" style="display:flex;flex-direction:column;gap:12px"></div>
+        <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:center">
+          <button class="btn small" type="button" id="upAdd">Add a missive</button>
+          <button class="btn" type="submit" id="upSave">Save upcoming game</button>
+          <button class="link" type="button" id="upPreview">Preview the teaser page</button>
+          <button class="link" type="button" id="upClear">Remove the date</button>
+        </div>
+        <p id="upMsg" class="muted" style="margin:0" role="status"></p>
       </form>
       <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:center">
         <button class="btn small" type="button" id="resetStatusBtn">Bring everyone back</button>
@@ -1491,7 +1548,9 @@ function closeOnNewEvent(){
 }
 
 function show(view){
-  for (const v of ["gate","profile","wallView","recordsView"]) $(v).hidden = v !== view;
+  for (const v of ["gate","profile","wallView","recordsView","teaserView"]) $(v).hidden = v !== view;
+  const crest = document.querySelector("header.crest"); if (crest) crest.hidden = view === "teaserView";
+  if (view !== "teaserView") stopTeaserClock();
   try { renderAnnounce(); } catch(_){}
   window.scrollTo(0,0);
 }
@@ -1517,6 +1576,7 @@ async function boot(){
   if (timedOut){ if (role !== "trial") gateUnavailable("stuck", "stuck-at-" + (window.FB_STAGE || "start")); return; }
   if (window.FB.error){ if (role !== "trial") gateUnavailable(window.FB.error, window.FB.code); return; }
   db = window.FB.db; me = window.FB.uid;
+  loadUpcoming();
   try {
     const [setup, host, mem] = await Promise.all([db.doc("meta/setup").get(), db.doc("hosts/"+me).get(), db.doc("members/"+me).get()]);
     needsSetup = !setup.exists;
@@ -2071,6 +2131,7 @@ function enterHost(){
   paintHostThumb();
   $("hostCode").value = codes.host; $("playerCode").value = codes.player; $("trialCode").value = codes.trial; $("screenCode").value = codes.screen;
   $("recordsCode").value = codes.records || ""; $("recordsHostCode").value = codes.recordsHost || "";
+  fillUpcomingForm();
   show("wallView"); renderWall();
 }
 async function routePlayer(){
@@ -2084,6 +2145,189 @@ async function routePlayer(){
   if (mine){ show("wallView"); renderWall(); }
   else openProfile();
 }
+
+
+/* ---------- upcoming game: the gate's button, the teaser page and the host's editor ----------
+   teaser/info  { at (ms), venue, dress, seals: [{ id, at (ms) }] }  readable by anyone signed in
+   missives/{id} { at (Timestamp), text, sub }  the rules hand one out only once its time has come
+   The trial keeps the same shape in this browser only. */
+let upInfo = null, upMissives = {}, upTimer = null, upFetchAt = 0;
+const UP_GRACE = 12 * 3600 * 1000;   // the button stays up for 12 hours after the doors open
+const upTrialKey = "traitors.teaser";
+const upLocal = () => !db || isTrial();   // the trial never touches the real castle
+function upTrialRead(){ try { return JSON.parse(store.get(upTrialKey) || "null") || { info: null, missives: {} }; } catch(_){ return { info: null, missives: {} }; } }
+async function loadUpcoming(){
+  try {
+    if (upLocal()){ const t = upTrialRead(); upInfo = t.info; upMissives = {}; }
+    else { const s = await db.doc("teaser/info").get(); upInfo = s.exists ? s.data() : null; }
+  } catch(e){ upInfo = null; }
+  renderUpcomingBtn();
+}
+const upActive = () => !!(upInfo && upInfo.at && Date.now() < upInfo.at + UP_GRACE);
+function upDateText(ms, withTime){
+  const d = new Date(ms);
+  const day = d.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" });
+  return withTime ? day + " at " + d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }) : day;
+}
+function renderUpcomingBtn(){
+  const b = $("upcomingBtn"); if (!b) return;
+  b.hidden = !upActive();
+  if (!b.hidden) $("upcomingWhen").textContent = upDateText(upInfo.at, false);
+}
+$("upcomingBtn").addEventListener("click", () => openTeaser());
+// Fetch the missives whose seal has broken. Each one is asked for on its own, so a sealed one is simply refused.
+async function fetchOpenMissives(){
+  const seals = (upInfo && upInfo.seals) || [], now = Date.now();
+  if (upLocal()){ const t = upTrialRead(); seals.forEach(x => { if (x.at <= now && t.missives[x.id]) upMissives[x.id] = t.missives[x.id]; }); return; }
+  await Promise.all(seals.filter(x => x.at <= now && !upMissives[x.id]).map(async x => {
+    try { const s = await db.doc("missives/" + x.id).get(); if (s.exists) upMissives[x.id] = s.data(); } catch(_){ /* clock a moment ahead of the server: try again next tick */ }
+  }));
+}
+const ROMAN = n => { const t = [[10,"X"],[9,"IX"],[5,"V"],[4,"IV"],[1,"I"]]; let r = ""; if (n >= 40) return String(n); for (const [v, s2] of t) while (n >= v){ r += s2; n -= v; } return r; };
+function upAgo(ms){
+  const d = Math.floor((Date.now() - ms) / 86400000);
+  return d <= 0 ? "Arrived today" : d === 1 ? "Arrived yesterday" : d < 7 ? d + " days ago" : d < 14 ? "1 week ago" : Math.floor(d / 7) + " weeks ago";
+}
+function upIn(ms){
+  const m = Math.max(0, Math.ceil((ms - Date.now()) / 60000));
+  if (m < 60) return m + (m === 1 ? " minute" : " minutes");
+  const h = Math.round(m / 60); if (h < 48) return h + (h === 1 ? " hour" : " hours");
+  return Math.round(h / 24) + " days";
+}
+async function openTeaser(){
+  if (!upInfo) await loadUpcoming();
+  show("teaserView");
+  await fetchOpenMissives(); upFetchAt = Date.now();
+  renderTeaser();
+  stopTeaserClock();
+  upTimer = setInterval(async () => {
+    const due = ((upInfo && upInfo.seals) || []).some(x => x.at <= Date.now() && !upMissives[x.id]);
+    if (due && Date.now() - upFetchAt > 5000){ upFetchAt = Date.now(); await fetchOpenMissives(); renderTeaser(); }
+    else tickTeaser();
+  }, 1000);
+}
+function stopTeaserClock(){ if (upTimer){ clearInterval(upTimer); upTimer = null; } }
+function countParts(){
+  const left = Math.max(0, (upInfo ? upInfo.at : 0) - Date.now());
+  const s = Math.floor(left / 1000);
+  return { left, d: Math.floor(s / 86400), h: Math.floor(s / 3600) % 24, m: Math.floor(s / 60) % 60, s: s % 60 };
+}
+const pad2 = n => String(n).padStart(2, "0");
+function tickTeaser(){
+  const el = $("teaserView"); if (!el || el.hidden) return;
+  const c = countParts();
+  if (c.left <= 0 && el.querySelector(".t-count")){ renderTeaser(); return; }
+  const set = (k, v) => { const b = el.querySelector('[data-c="' + k + '"]'); if (b) b.textContent = v; };
+  set("d", c.d); set("h", pad2(c.h)); set("m", pad2(c.m)); set("s", pad2(c.s));
+  const nx = el.querySelector("[data-next]"); if (nx) nx.textContent = upIn(+nx.dataset.next);
+}
+function renderTeaser(){
+  const el = $("teaserView"); if (!el) return;
+  if (!upInfo || !upInfo.at){ el.innerHTML = `<p class="t-empty">No game has been announced yet.</p><div class="t-foot"><button class="link" type="button" data-up="back">Back to the castle door</button></div>`; return; }
+  const seals = [...(upInfo.seals || [])].sort((a, b) => a.at - b.at);
+  const num = {}; seals.forEach((x, i) => num[x.id] = ROMAN(i + 1));
+  const open = seals.filter(x => upMissives[x.id]), sealed = seals.filter(x => !upMissives[x.id]);
+  const latest = open[open.length - 1], earlier = open.slice(0, -1).reverse(), next = sealed[0];
+  const c = countParts();
+  const clock = c.left > 0
+    ? `<div class="t-count" role="timer" aria-label="Time until the game">${[["d","DAYS",c.d],["h","HOURS",pad2(c.h)],["m","MINS",pad2(c.m)],["s","SECS",pad2(c.s)]].map(([k,l,v]) => `<div><b data-c="${k}">${v}</b><span>${l}</span></div>`).join("")}</div>`
+    : `<p class="t-open">The doors are open.</p>`;
+  const nextLine = next ? `<div class="t-next"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M8 4.5V8l2.5 1.5" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg><span>The next missive breaks its seal in <span data-next="${next.at}">${upIn(next.at)}</span></span></div>` : "";
+  const latestHtml = latest
+    ? `<div class="t-missive"><div class="t-meta"><span class="t-label">MISSIVE ${num[latest.id]}</span><span class="t-small">${upAgo(latest.at)}</span></div>
+        <p class="t-quote">${escapeHtml(upMissives[latest.id].text || "")}</p>${upMissives[latest.id].sub ? `<p class="t-sub">${escapeHtml(upMissives[latest.id].sub)}</p>` : ""}${nextLine}</div>`
+    : seals.length ? `<div class="t-missive"><p class="t-quote" style="text-align:center">The first missive is still sealed.</p>${nextLine}</div>` : "";
+  const earlierHtml = earlier.length ? `<div class="t-list"><h3>EARLIER MISSIVES</h3>${earlier.map(x => `<div class="t-past"><span class="n">${num[x.id]}</span><div><p>${escapeHtml(upMissives[x.id].text || "")}</p><span class="t-small">${upAgo(x.at)}</span></div></div>`).join("")}</div>` : "";
+  const seal = `<svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true"><circle cx="11" cy="11" r="9" fill="#9e2b25"/><path d="M11 6l1.6 3.3 3.6.5-2.6 2.5.6 3.6L11 14.2l-3.2 1.7.6-3.6-2.6-2.5 3.6-.5z" fill="#0f1311" opacity=".55"/></svg>`;
+  const sealedHtml = sealed.length ? `<div class="t-sealed"><h3>STILL SEALED</h3><div class="t-seals">${sealed.map(x => `<div>${seal}<span class="t-small">${num[x.id]} · ${new Date(x.at).toLocaleDateString(undefined, { month: "short", day: "numeric" })}</span></div>`).join("")}</div></div>` : "";
+  const details = [upInfo.venue, upInfo.dress ? "Dress: " + upInfo.dress : ""].filter(Boolean).map(escapeHtml).join(" · ");
+  el.innerHTML = `<div class="t-head"><span class="t-eyebrow">THE CASTLE STIRS</span><h2>The Traitors</h2><div class="rule"><span>◆</span></div><p class="t-when">The doors open ${escapeHtml(upDateText(upInfo.at, true))}</p></div>
+    ${clock}${latestHtml}${earlierHtml}${sealedHtml}
+    <div class="t-foot"><p>Tell no one what you've read here.</p>
+      ${details ? `<span class="t-small">${details}</span>` : ""}
+      <button class="link" type="button" data-up="back">Back to the castle door</button></div>`;
+}
+$("teaserView").addEventListener("click", e => {
+  const a = e.target.closest("[data-up]"); if (!a) return;
+  if (a.dataset.up === "back"){ stopTeaserClock(); if (isOwner && role === "host") enterHost(); else if (isTrial()) enterTrial(); else show("gate"); }
+});
+/* host's editor */
+const toLocalInput = ms => { if (!ms) return ""; const d = new Date(ms); return d.getFullYear() + "-" + pad2(d.getMonth() + 1) + "-" + pad2(d.getDate()) + "T" + pad2(d.getHours()) + ":" + pad2(d.getMinutes()); };
+const fromLocalInput = v => { if (!v) return 0; const t = new Date(v).getTime(); return isNaN(t) ? 0 : t; };
+let upRows = [];   // [{ id, at, text, sub }]
+async function fillUpcomingForm(){
+  try {
+    if (upLocal()){ const t = upTrialRead(); upInfo = t.info; upRows = ((t.info && t.info.seals) || []).map(x => ({ id: x.id, at: x.at, text: (t.missives[x.id] || {}).text || "", sub: (t.missives[x.id] || {}).sub || "" })); }
+    else {
+      const [s, ms] = await Promise.all([db.doc("teaser/info").get(), db.collection("missives").get()]);
+      upInfo = s.exists ? s.data() : null;
+      const byId = {}; ms.docs.forEach(d => byId[d.id] = d.data());
+      upRows = ((upInfo && upInfo.seals) || []).map(x => ({ id: x.id, at: x.at, text: (byId[x.id] || {}).text || "", sub: (byId[x.id] || {}).sub || "" }));
+    }
+  } catch(e){ $("upMsg").textContent = "Couldn't load the upcoming game. If you just updated the site, paste the new security rules into Firebase."; }
+  $("upAt").value = toLocalInput(upInfo && upInfo.at); $("upVenue").value = (upInfo && upInfo.venue) || ""; $("upDress").value = (upInfo && upInfo.dress) || "";
+  upRows.sort((a, b) => a.at - b.at);
+  drawUpRows(); renderUpcomingBtn();
+}
+function readUpRows(){
+  $("upMissives").querySelectorAll(".m-row").forEach(r => {
+    const row = upRows.find(x => x.id === r.dataset.id); if (!row) return;
+    row.at = fromLocalInput(r.querySelector("[data-f=at]").value); row.text = r.querySelector("[data-f=text]").value; row.sub = r.querySelector("[data-f=sub]").value;
+  });
+}
+function drawUpRows(){
+  $("upMissives").innerHTML = upRows.map((r, i) => `<div class="m-row" data-id="${r.id}">
+    <div class="m-head"><span class="t-label" style="font-family:var(--font-display);letter-spacing:.2em;font-size:.8rem;color:var(--brass)">MISSIVE ${ROMAN(i + 1)}</span><button class="link" type="button" data-rm="${r.id}">Remove</button></div>
+    <div class="field"><label for="ma-${r.id}">Breaks its seal on</label><input id="ma-${r.id}" data-f="at" type="datetime-local" value="${toLocalInput(r.at)}"></div>
+    <div class="field"><label for="mt-${r.id}">The missive</label><textarea id="mt-${r.id}" data-f="text" rows="2" maxlength="400" placeholder="e.g. Count the people you trust. Now take away three.">${escapeHtml(r.text)}</textarea></div>
+    <div class="field"><label for="ms-${r.id}">A smaller line under it (optional)</label><input id="ms-${r.id}" data-f="sub" maxlength="200" value="${escapeHtml(r.sub)}"></div></div>`).join("");
+}
+$("upMissives").addEventListener("click", e => {
+  const b = e.target.closest("[data-rm]"); if (!b) return;
+  readUpRows(); upRows = upRows.filter(x => x.id !== b.dataset.rm); drawUpRows();
+});
+$("upAdd").addEventListener("click", () => {
+  readUpRows();
+  const last = upRows.length ? Math.max(...upRows.map(x => x.at || 0)) : 0;
+  const base = last ? last + 7 * 86400000 : (() => { const d = new Date(); d.setDate(d.getDate() + 1); d.setHours(9, 0, 0, 0); return d.getTime(); })();
+  upRows.push({ id: "m" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), at: base, text: "", sub: "" });
+  drawUpRows();
+  const r = $("upMissives").lastElementChild; if (r) r.querySelector("textarea").focus();
+});
+async function saveUpcoming(clear){
+  readUpRows();
+  const at = clear ? 0 : fromLocalInput($("upAt").value);
+  if (!clear && !at){ $("upMsg").textContent = "Pick the date and time of the game first."; return; }
+  if (!clear && upRows.some(r => !r.at || !r.text.trim())){ $("upMsg").textContent = "Every missive needs a date and some words (or remove the empty ones)."; return; }
+  const rows = clear ? [] : upRows;
+  const info = clear ? null : { at, venue: $("upVenue").value.trim(), dress: $("upDress").value.trim(), seals: rows.map(r => ({ id: r.id, at: r.at })), updatedAt: Date.now() };
+  $("upSave").disabled = true;
+  try {
+    if (upLocal()){
+      const m = {}; rows.forEach(r => m[r.id] = { at: r.at, text: r.text.trim(), sub: r.sub.trim() });
+      store.set(upTrialKey, JSON.stringify({ info, missives: m }));
+    } else {
+      const old = await db.collection("missives").get();
+      await Promise.all(rows.map(r => db.doc("missives/" + r.id).set({ at: new Date(r.at), text: r.text.trim(), sub: r.sub.trim() })));
+      await Promise.all(old.docs.filter(d => !rows.some(r => r.id === d.id)).map(d => db.doc("missives/" + d.id).delete()));
+      if (info) await db.doc("teaser/info").set(info); else await db.doc("teaser/info").delete();
+    }
+    upInfo = info; upMissives = {};
+    if (clear){ upRows = []; $("upAt").value = ""; $("upVenue").value = ""; $("upDress").value = ""; drawUpRows(); }
+    renderUpcomingBtn();
+    $("upMsg").textContent = clear ? "The date is removed. The Upcoming game button is gone from the front page." : "Saved. The Upcoming game button is on the front page.";
+    toast(clear ? "Upcoming game removed" : "Upcoming game saved");
+  } catch(e){
+    console.error(e);
+    $("upMsg").textContent = "That didn't save. Paste the new security rules into Firebase (Firestore Database → Rules → Publish), then try again.";
+  } finally { $("upSave").disabled = false; }
+}
+$("upcomingForm").addEventListener("submit", e => { e.preventDefault(); saveUpcoming(false); });
+$("upClear").addEventListener("click", () => saveUpcoming(true));
+$("upPreview").addEventListener("click", async () => {
+  // Preview what guests will see right now: only missives whose date has passed are open.
+  upMissives = {}; await loadUpcoming(); openTeaser();
+});
 
 /* ---------- trial mode (local only) ---------- */
 const TRIAL_ME = "trial-you";
@@ -2115,6 +2359,7 @@ function setTrialView(v){
   setScreenMode(v === "screen");
   $("hostPanel").hidden = v !== "host";
   $("codesForm").hidden = true;
+  if (v === "host") fillUpcomingForm();
   paintHostThumb();
   $("editMeBtn").hidden = v !== "player" || !trialPlayers.some(p => p.id === TRIAL_ME);
   $("wallSub").textContent = v === "host"
@@ -2507,7 +2752,7 @@ $("myStatsBtn").addEventListener("click", () => { const p = allPlayers().find(x 
 $("trialRecords").addEventListener("click", () => { recState = { view: "list", id: null, sort: "winrate", q: "", from: "trial" }; enterRecords(); });
 $("leaveBtn").addEventListener("click", ()=> { leaveCastle(); });
 function leaveCastle(){
-  store.del("traitors.role"); role = null; setScreenMode(false); $("hostPanel").hidden = true; $("trialPanel").hidden = true; show("gate");
+  store.del("traitors.role"); role = null; setScreenMode(false); $("hostPanel").hidden = true; $("trialPanel").hidden = true; show("gate"); loadUpcoming();
 }
 
 /* ---------- wall ---------- */
@@ -3699,9 +3944,11 @@ const PLAIN_TASKS = [
   "Take a selfie with your victim while they make a peace sign.",
   "Make a Boomerang with your victim clinking your drinks together. Their face has to be in the frame.",
   "Get your victim to say \"I am a Faithful\" on camera.",
-  "Take a photo of your victim without them noticing, with the bar's sign or menu in the frame.",
+  "Take a photo of your victim standing in front of the TV wall. Your victim has to be in the middle of the frame.",
   "Get your victim to high-five you on camera.",
-  "Take a photo of your victim's drink with a heart drawn on a napkin beside it. Your victim must be in the photo as well."
+  "Take a photo of your victim's drink with a heart drawn on a napkin beside it. Your victim must be in the photo as well.",
+  "Get a photo of you hugging your victim. Both of your faces have to be in the frame.",
+  "Take a photo of your victim raising a goblet (or any glass) in a toast. Their face has to be in the frame."
 ];
 let livePlain = null;
 const plainAnnounced = () => isTrial() ? !!trialGame.plainAnnounce : !!(livePlain && livePlain.active);
@@ -3869,7 +4116,7 @@ async function fanOut(t, force){
   const key = JSON.stringify([t.round, t.sub, t.mode, t.phase, t.attempt, t.shortlist, t.entries, t.victim, t.victims, t.lists, t.tie, progress, nominationsOf(t)]);
   if (!force && key === lastFanKey) return;
   lastFanKey = key;
-  const view = { round: t.round, special: t.special === "haunt" ? null : t.special || null, marked: t.marked || null, pvictim: t.pvictim || null, dm: t.dm || null, lists: t.lists || null, victims: t.victims || null, noMurder: !!t.noMurder, traitors: t.traitors, sub: t.sub || 0, chooser: t.chooser || null, shortlisters: t.shortlisters || null, nomMin: t.nomMin || 1, nomMax: t.nomMax || 2, taken: nominationsOf(t), optional: !!t.optional, declined: t.declined || null, accepted: !!t.accepted, refused: !!t.refused, mode: t.mode || "murder", task: t.task || null, failed: !!t.failed, phase: t.phase, attempt: t.attempt || 1, candidates: t.candidates, shortlist: t.shortlist, entries: t.entries || null, victim: t.victim, alsoMurder: !!t.alsoMurder, murder: t.murder || null, tie: t.tie, firstTie: t.firstTie || null, randomPick: !!t.randomPick, progress };
+  const view = { round: t.round, sealedAt: t.sealedAt || 0, special: t.special === "haunt" ? null : t.special || null, marked: t.marked || null, pvictim: t.pvictim || null, dm: t.dm || null, lists: t.lists || null, victims: t.victims || null, noMurder: !!t.noMurder, traitors: t.traitors, sub: t.sub || 0, chooser: t.chooser || null, shortlisters: t.shortlisters || null, nomMin: t.nomMin || 1, nomMax: t.nomMax || 2, taken: nominationsOf(t), optional: !!t.optional, declined: t.declined || null, accepted: !!t.accepted, refused: !!t.refused, mode: t.mode || "murder", task: t.task || null, failed: !!t.failed, phase: t.phase, attempt: t.attempt || 1, candidates: t.candidates, shortlist: t.shortlist, entries: t.entries || null, victim: t.victim, alsoMurder: !!t.alsoMurder, murder: t.murder || null, tie: t.tie, firstTie: t.firstTie || null, randomPick: !!t.randomPick, progress };
   await Promise.all(t.traitors.map(id => db.doc("turret/"+id).set(secretView(view, t, id))));
 }
 
@@ -4542,6 +4789,11 @@ async function revealDeathList(){
 }
 const recruitNoticeKey = () => "traitors.recruitSeen." + (gameState().startedAt || 0) + "." + (ownRecruited() || 0) + "." + myId();
 const savedNoticeKey = r => "traitors.savedSeen." + (gameState().startedAt || 0) + "." + r + "." + myId();
+// The Traitors' "poisoned" panel: closed by the Traitor, or gone once the next banishment has started.
+function pheldClosed(tv){
+  if (store.get("pheld-closed|" + tv.round)) return true;
+  const v = currentVote(); return !!v && (v.startedAt || 0) > (tv.sealedAt || tv.round || 0);
+}
 function savedNoticeOpen(){ const pv = myPowerView(); return !!(pv && pv.savedRound && !allStatus()[myId()] && !store.get(savedNoticeKey(pv.savedRound))); }
 async function putMurder(m){
   if (isTrial()){ trialGame.murder = m; saveTrial(); renderWall(); return; }
@@ -4689,15 +4941,18 @@ const lastStepWasNight = () => { const st = (statsNow().events || []).filter(e =
 // The plan for this game's starting size: how long the opening runs, which special rounds, where the revive goes.
 // Fewer special rounds as the starting count drops: 20 four, 19 three, 13-18 two, 12 one, 11 none.
 // Each order is chosen so nights and Round Tables keep alternating all the way to the Fire Pit (with the revive).
-const PLAN_ORDERS = { 20: ["plain","rt","chain","double","dm"], 19: ["plain","rt","chain","rt","dm"], 18: ["plain","rt","chain"],
-  17: ["plain","rt","dm"], 16: ["plain","rt","chain"], 15: ["plain","rt","dm"], 14: ["plain","rt","chain"],
+// 16, 19 and 20 start their special rounds right after the poisoning (2 out) and run two more of them.
+const PLAN_ORDERS = { 20: ["plain","rt","chain","rt","plain","double","dm"], 19: ["plain","rt","chain","rt","plain","rt","dm"], 18: ["plain","rt","chain"],
+  17: ["plain","rt","dm"], 16: ["plain","rt","chain","rt","plain"], 15: ["plain","rt","dm"], 14: ["plain","rt","chain"],
   13: ["plain","rt","dm"], 12: ["plain"], 11: [] };
-const PLAN_OPEN = { 20: 4, 19: 4, 18: 2, 17: 2, 16: 4, 15: 2, 14: 2, 13: 2, 12: 2, 11: 2 };
+// Above 20 the opening runs until 16 are left, then the five-round plan of 19 or 20 players.
+const PLAN_ORDERS_BIG = { 20: ["plain","rt","chain","double","dm"], 19: ["plain","rt","chain","rt","dm"] };
+const PLAN_OPEN = { 20: 2, 19: 2, 18: 2, 17: 2, 16: 2, 15: 2, 14: 2, 13: 2, 12: 2, 11: 2 };
 // This game's order, drawn at the start: special nights shuffled among the night slots, special banishments
 // among the banishment slots, so nights and Round Tables still alternate. The double murder never comes first.
 // At 12, 13, 15 and 17 a coin flip picks murder in plain sight or the Safety Chain.
 function drawSpecialOrder(n, noRev){
-  const base = PLAN_ORDERS[n <= 20 ? Math.max(11, n === 13 && noRev ? 12 : n) : n % 2 ? 19 : 20].slice();
+  const base = (n <= 20 ? PLAN_ORDERS[Math.max(11, n === 13 && noRev ? 12 : n)] : PLAN_ORDERS_BIG[n % 2 ? 19 : 20]).slice();
   // The special nights are drawn from the pool: murder in plain sight, the Safety Chain, the death list,
   // The Marked and the haunting. Each Round Table between them becomes a special Round Table
   // (secret ballot, savior vote or showdown). The double banishment and double murder stay as they are.
@@ -4724,7 +4979,7 @@ function sizePlanBase(N){
   if (N < 11) return { N, order: [], openOut: 2, reviveAt: N % 2 ? 0 : 8, betrayal9: false };
   const noRev = reviveOff();
   if (N <= 20){ const M = Math.max(11, N === 13 && noRev ? 12 : N); return { N, order: PLAN_ORDERS[M], openOut: PLAN_OPEN[M], reviveAt: noRev ? 0 : N >= 14 ? 10 : N >= 12 ? 8 : 0, betrayal9: N >= 14 }; }
-  return { N, order: PLAN_ORDERS[N % 2 ? 19 : 20], openLeft: 16, reviveAt: noRev ? 0 : 10, betrayal9: true };   // odd sizes use 19's order
+  return { N, order: PLAN_ORDERS_BIG[N % 2 ? 19 : 20], openLeft: 16, reviveAt: noRev ? 0 : 10, betrayal9: true };   // odd sizes use 19's order
 }
 // Which special round is next, read from what has happened so far.
 // Each planned slot is filled by the earliest special round of the same kind (night or Round Table) played after
@@ -5337,11 +5592,13 @@ function renderTurret(force){
     } else if (o.phase === "declined"){
       html = `<span class="kicker">An offer in the night</span><h3>You stayed Faithful</h3><p style="margin:0">Keep your answer to yourself.</p>`;
     }
-  } else if (player && gameState().started && ownRole() === "traitor" && myTurretView() && myTurretView().phase === "held" && !murderActive() && !allStatus()[myId()]){
+  } else if (player && gameState().started && ownRole() === "traitor" && myTurretView() && myTurretView().phase === "held" && !murderActive() && !allStatus()[myId()] && !pheldClosed(myTurretView())){
+    // Shown once the poison is sealed. The Traitor can close it, and it goes away by itself once the Round Table starts.
     const tv = myTurretView(), vn = escapeHtml(nameOf(poisonVictim(tv)));
     key = ["pheld", tv.round, tv.victim].join("|");
     html = `<span class="kicker">Night 1 · The Turret</span><h3>The deed is done</h3><div class="verdict role-traitor">${vn} has been poisoned.</div>
-      <p style="margin:0">They die after the first Round Table, and ${vn} doesn't know. They'll sit at the table and vote with everyone else. If the Round Table banishes ${vn}, the poison is wasted. If it banishes one of you, ${vn} is saved. Keep a straight face.</p>`;
+      <p style="margin:0">They die after the first Round Table, and ${vn} doesn't know. They'll sit at the table and vote with everyone else. If the Round Table banishes ${vn}, the poison is wasted. If it banishes one of you, ${vn} is saved. Keep a straight face.</p>
+      <div class="acts"><button class="btn" type="button" data-turret="pheld-ok">Close</button></div>`;
   } else if (player && gameState().started && ownRole() === "traitor" && myTurretView() && TWO_STEP_MODES.includes(myTurretView().mode) && myTurretView().phase !== "decide" && myTurretView().phase !== "offer"){
     html = "";   // the two-step night panel handles this Traitor's jobs
   } else if (player && gameState().started && ownRole() === "traitor"){
@@ -5526,6 +5783,7 @@ $("turretStage").addEventListener("click", e => {
   else if (a === "dl-reveal") revealDeathList();
   else if (a === "secret-news-ok"){ store.set(secretNewsKey(), "1"); msgOpen = false; renderWall(); }
   else if (a === "recruit-ok"){ store.set(recruitNoticeKey(), "1"); msgOpen = false; renderWall(); }
+  else if (a === "pheld-ok"){ const tv = myTurretView(); if (tv) store.set("pheld-closed|" + tv.round, "1"); renderWall(); }
   else if (a === "saved-ok"){ const pv = myPowerView(); if (pv) store.set(savedNoticeKey(pv.savedRound), "1"); msgOpen = false; renderWall(); }
   else if (a === "offer-news-ok"){ const tv = myTurretView(); if (tv) store.set("traitors.offerNews." + (gameState().startedAt || 0) + "." + tv.round + "." + myId(), "1"); msgOpen = false; renderWall(); }
   else if (a === "cancel") cancelTurret();
