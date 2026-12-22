@@ -284,6 +284,7 @@ html.screen-mode,body.screen-mode{height:100%}
 .shield-note{flex-basis:100%;border:1px solid var(--brass);padding:8px 12px;color:var(--brass);font-family:var(--font-display);letter-spacing:.08em}
 .role-tag.dagger{border-color:#b08bd0;color:#dcc6ef}
 .dagger-note{border-color:#b08bd0;color:#dcc6ef}
+.victim-note{border-color:#b5423b;color:#f2c9c3}
 .reveal-target.dagger-note{font-family:var(--font-display);font-size:clamp(1rem,3vh,1.6rem);letter-spacing:.06em;border:0;padding:0}
 .immunity-note{color:#e7d08a;border-color:#c9a94a}
 .reveal-target.immunity-note{font-family:var(--font-display);font-size:clamp(1rem,3vh,1.6rem);letter-spacing:.06em;border:0;padding:0}
@@ -2027,7 +2028,7 @@ function renderGameBar(){
       bar.innerHTML = `<div class="lead"><span class="kicker">${ownRevived() ? (tr ? "You have been revived. You return as" : "You have been revived. You are still") : ownRecruited() && tr ? "You have been recruited. You are now" : "You are"}</span><span class="role-word ${tr ? "traitor" : "faithful"}">${tr ? "A Traitor" : "Faithful"}</span><span class="muted">${tr
         ? (amSecret() ? "You are the <b>Secret Traitor</b>. Nobody knows, not even the other Traitors, and you don't know who they are. On murder nights you alone write the shortlist, and they must murder from it. You stay secret until a Traitor is eliminated or a predetermined point in the game is reached. In a murder in plain sight you play as a Faithful." : "Keep it hidden. Blend in with the Faithful and survive to the end. " + allyLine() + (knowsSecretOut() ? " <b>There is also a Secret Traitor</b> among the players. You don't know who they are, and they don't know you. On murder nights they write the shortlist and you murder from it. They stay secret until a Traitor is eliminated or a predetermined point in the game is reached. If you target them in a murder in plain sight, they survive, and you learn who they are." : ""))
         : "Find the Traitors and banish them before they pick you off."}</span></div>
-        ${poisonPub() ? `<span class="shield-note">Someone has been poisoned. They die after the first Round Table, unless the Round Table banishes a Traitor.</span>` : ""}${shieldNote()}<div class="acts"><button class="btn small" data-act="hide">Hide my role</button></div>`;
+        ${poisonPub() ? `<span class="shield-note">Someone has been poisoned. They die after the first Round Table, unless the Round Table banishes a Traitor.</span>` : ""}${victimNote()}${shieldNote()}<div class="acts"><button class="btn small" data-act="hide">Hide my role</button></div>`;
     }
   }
 }
@@ -4758,7 +4759,7 @@ async function startMurder(){
     plan.pickers = (t.traitors || []).filter(id => { const p = PP[id]; return !!p && p.round === t.round && ((p.noms || []).some(n => vs.includes(n)) || vs.includes(p.vote) || (p.dvotes || []).some(d => vs.includes(d.id))); });
     if (plan.shieldVote) plan.shieldVote.saved = !!svWinner && savedL.includes(svWinner);
   }
-  const pub = { round, phase:"reveal", stage: plan.batches.length ? "batches" : "suspense", startedAt: now, double: t.mode === "dmurder", cull: t.mode === "cull",
+  const pub = { round, turret: t.round, phase:"reveal", stage: plan.batches.length ? "batches" : "suspense", startedAt: now, double: t.mode === "dmurder", cull: t.mode === "cull",
     nextAt: now + (plan.batches.length ? FIRST_BATCH_MS : FINAL_MS) * TSPEED(), total: field.length, shown: [], final: null, plain: t.mode === "plain", special: t.special === "haunt" ? null : t.special || null, deathList: plan.deathList ? plan.deathList.length : null, ...(plan.markedFrom != null ? { markedFrom: plan.markedFrom } : {}) };
   if (plan.deathList) pub.nextAt = now + DL_ANNOUNCE_MS * TSPEED();
   if (plan.poison){ pub.poisonNight = true; setPoisonPub(null).catch(()=>{}); }
@@ -5947,6 +5948,20 @@ async function expireShields(before){
   const P = powersMap();
   await Promise.all(Object.keys(P).filter(id => P[id].shield && (P[id].grantedAt || 0) < before)
     .map(id => setPower(id, { ...P[id], shield: false, expired: true })));
+}
+// A Traitor's phone: who the Turret chose, from the moment the choice is made until the breakfast that reveals it ends.
+function victimNote(){
+  if (ownRole() !== "traitor") return "";
+  const tv = myTurretView(); if (!tv || !["chosen", "held", "closed"].includes(tv.phase) || tv.noMurder || tv.failed) return "";
+  const m = murderState(), served = !!m && m.turret === tv.round;
+  if (served && m.phase === "closed") return "";             // that breakfast is over
+  if (tv.phase === "closed" && !served) return "";           // closed without a breakfast (the host cancelled the Turret)
+  const held = tv.phase === "held" || (served && m.poisonNight);
+  const ids = held ? [poisonVictim(tv)] : tv.mode === "dmurder" ? (tv.victims || []) : tv.mode === "recruit" ? (tv.murder ? [tv.murder] : []) : [tv.victim];
+  const names = ids.filter(Boolean).map(id => `<b>${escapeHtml(nameOf(id))}</b>`);
+  if (!names.length) return "";
+  const who = names.length > 1 ? names.slice(0, -1).join(", ") + " and " + names[names.length - 1] : names[0];
+  return `<span class="shield-note victim-note">${held ? "Poisoned" : names.length > 1 ? "Your victims" : "Your victim"}: ${who}. ${held ? "They die after the first Round Table, unless it banishes one of you." : "Revealed at breakfast."}</span>`;
 }
 function shieldNote(){
   const p = myPowerView();
