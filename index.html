@@ -997,7 +997,7 @@ async function openMyRecord(pid){
 /* --- saved games: the host saves a finished game to the records; the records host can add past games --- */
 let gamesCache = {}, gamesSub = null, savingGame = false;
 const TRIAL_GAMES_KEY = "traitors.trialGames";
-const AWARD_TITLES = ["Bloodhound","Blind as a Bat","Most Wanted","Under the Radar","On the Menu","Untouchable","Grim Reaper","People's Champion","Guardian Angel","Close Call","Perfect Game","First Blood","Prime Suspect","Sixth Sense"];
+const AWARD_TITLES = ["Bloodhound","Blind as a Bat","Most Wanted","Under the Radar","On the Menu","Untouchable","Grim Reaper","People's Champion","Guardian Angel","Close Call","Perfect Game","Lazarus","First Blood","Prime Suspect","Sixth Sense"];
 function trialGames(){ try { return JSON.parse(store.get(TRIAL_GAMES_KEY) || "{}") || {}; } catch(_){ return {}; } }
 function saveTrialGames(m){ try { localStorage.setItem(TRIAL_GAMES_KEY, JSON.stringify(m)); } catch(_){ toast("Trial games are too big to keep on this device"); } }
 async function loadGames(){
@@ -7472,6 +7472,16 @@ function computeAwards(plan){
   const winners = plan.winner === "traitors" ? plan.traitorsLeft : (plan.order || []).filter(id => plan.allRoles[id] !== "traitor");
   const perfect = winners.filter(id => inVote.includes(id) && get("received", id) === 0);
   if (perfect.length) out.push({ title: "Perfect Game", desc: "Never received a banishment vote, and won", ids: perfect, line: "0 votes received · won as " + (plan.winner === "traitors" ? "a Traitor" : "Faithful") });
+
+  // Lazarus: came back from the dead with the revive, then won.
+  const evL = s.events || [];
+  const risen = winners.filter(id => evL.some(e => e.type === "revive" && e.id === id));
+  if (risen.length){
+    const how = id => { const r = evL.findIndex(e => e.type === "revive" && e.id === id), out_ = evL.slice(0, r).filter(e => e.type === "elim" && e.id === id).pop();
+      return out_ ? (out_.state === "murdered" ? "murdered" : "banished") : "eliminated"; };
+    const kinds = [...new Set(risen.map(how))];
+    out.push({ title: "Lazarus", desc: "Brought back from the dead, then won the game", ids: risen, line: (kinds.length === 1 ? kinds[0] : "eliminated") + ", revived · won as " + (plan.winner === "traitors" ? "a Traitor" : "Faithful") });
+  }
 
   // The suspicion poll, revealed only now.
   w = best(all, "suspected", "max");
