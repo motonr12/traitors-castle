@@ -1208,12 +1208,54 @@ function hostRecords(){
   list.forEach(h => { if (h.blind) give([h.key], "Played Blind" + (h.blind > 1 ? " ×" + h.blind : "")); h.titles = titles[h.key] || []; });
   return list;
 }
+const hostDatalist = id => `<datalist id="${id}">${hostRecords().map(h => `<option value="${escapeHtml(h.name)}"></option>`).join("")}</datalist>`;
+// Records host: add a previous host by choosing the saved games they ran (or add more games to a host).
+function renderAddHost(el){
+  const f = recState.hostForm || (recState.hostForm = { name: "", blind: false, picked: [] });
+  const list = Object.entries(gamesCache).sort((a, b) => (b[1].at || 0) - (a[1].at || 0));
+  el.innerHTML = `<div class="rec-top"><span class="kick">The records · Hosts</span><button class="link" type="button" data-rec="list">All hosts</button></div>
+    <h2 class="display">${f.fixed ? "Add games for " + escapeHtml(f.name) : "Add a previous host"}</h2>
+    <p class="muted" style="margin:0">Choose the saved games they hosted. Their stats are worked out from those games. A game that already has a host moves to this one.</p>
+    <form class="rec-maint" data-maint="add-host">
+      ${f.fixed ? "" : `<div class="line"><div class="field"><label for="ahName">Host's name</label><input id="ahName" maxlength="28" list="ahList" value="${escapeHtml(f.name)}" required>${hostDatalist("ahList")}</div></div>`}
+      <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="ahBlind" ${f.blind ? "checked" : ""}> They played blind in these games</label>
+      <div class="rec-sec">GAMES THEY HOSTED</div>
+      <div class="rec-hist">${list.length ? list.map(([id, g]) => `<label class="r" style="cursor:pointer"><span><input type="checkbox" class="ah-g" value="${id}" ${f.picked.includes(id) || (f.fixed && hostKeyOf(g) === nameKey(f.name)) ? "checked" : ""}> <span style="white-space:nowrap">${fmtDate(g.at)}, ${new Date(g.at).getFullYear()}</span></span><span class="${g.winner === "traitors" ? "tt" : "tf"}">${g.winner === "traitors" ? "Traitors won" : "Faithful won"} · ${(g.players || []).length} players</span><span class="muted">${hostKeyOf(g) ? "Host: " + escapeHtml(g.host.name) : "No host yet"}</span></label>`).join("")
+        : `<p class="muted">No saved games yet. Add a past game first, then give it a host.</p>`}</div>
+      <p class="error" id="ahError" role="alert"></p>
+      <div class="line"><button class="btn solid" type="submit" ${list.length ? "" : "disabled"}>Save host</button></div>
+    </form>`;
+}
+async function saveAddHost(){
+  const f = recState.hostForm; if (!f) return;
+  const name = f.fixed ? f.name : $("ahName").value.trim().replace(/\s+/g, " ");
+  const picked = Array.from(document.querySelectorAll(".ah-g:checked")).map(x => x.value), blind = $("ahBlind").checked;
+  if (!name){ $("ahError").textContent = "Enter the host's name."; return; }
+  if (!picked.length && !f.fixed){ $("ahError").textContent = "Choose at least one game they hosted."; return; }
+  const key = nameKey(name);
+  try {
+    for (const [id, g] of Object.entries(gamesCache)){
+      const was = hostKeyOf(g) === key, now = picked.includes(id);
+      if (now) await putGame(id, { ...g, host: { name, blind: blind || (was && !!g.host.blind) } });
+      else if (was && f.fixed) await putGame(id, { ...g, host: { name: "", blind: false } });   // unticked on "add games": no longer theirs
+    }
+    toast("Host saved"); recState.hostForm = null;
+    if (picked.length){ recState.view = "host"; recState.id = key; } else recState.view = "list";
+    recState.tab = "hosts"; renderRecords(); window.scrollTo(0, 0);
+  } catch(_){ $("ahError").textContent = "That didn't save. Try again."; }
+}
+async function renameHost(oldKey, name){
+  name = name.trim().replace(/\s+/g, " "); if (!name){ toast("Enter a name"); return; }
+  for (const [id, g] of Object.entries(gamesCache)) if (hostKeyOf(g) === oldKey) await putGame(id, { ...g, host: { ...g.host, name } });
+  recState.id = nameKey(name); toast("Renamed"); renderRecords();
+}
 const fmtMins = m => m >= 60 ? Math.floor(m / 60) + "h " + String(m % 60).padStart(2, "0") + "m" : m + " min";
 function renderHostsList(el, tabs){
   const list = hostRecords().sort((a, b) => (b.games - a.games) || (b.last - a.last) || a.name.localeCompare(b.name));
   const unset = Object.values(gamesCache).filter(g => !hostKeyOf(g)).length;
   el.innerHTML = `${recordsTop()}
     <h2 class="display">Every host</h2>${tabs}
+    ${canMaintain() ? `<div><button class="btn small" type="button" data-rec="add-host">Add a previous host</button></div>` : ""}
     <div class="rec-list">${list.length ? list.map((h, i) => `<button type="button" class="rec-row" data-host="${escapeHtml(h.key)}"><span class="rk">${i + 1}</span>${thumb({ name: h.name })}<span><span class="nm">${escapeHtml(h.name)}</span><br><span class="sub">${h.players} players hosted · last hosted ${fmtDate(h.last)}${h.titles.length ? " · " + escapeHtml(h.titles.join(", ")) : ""}</span></span><span class="big">${h.games}<small>${h.games === 1 ? "GAME" : "GAMES"}</small></span></button>`).join("")
       : `<p class="muted">No hosts yet. Each game saved to the records from now on remembers its host: the name on the host's portrait card.</p>`}</div>
     ${unset ? `<p class="muted" style="margin:0;font-size:.88rem">${unset} saved ${unset === 1 ? "game has" : "games have"} no host yet${canMaintain() ? ". Open a game in Saved games to set its host." : ". The records host can set it on each game."}</p>` : ""}`;
@@ -1242,7 +1284,11 @@ function renderHostDetail(el){
     <div class="rec-grid">${tile(h.roundGames ? (Math.round(h.rounds / h.roundGames * 10) / 10) : "—", "Average rounds per game")}${tile(h.timedGames ? fmtMins(Math.round(h.minutes / h.timedGames)) : "—", "Average game time")}</div>
     ${partial ? `<p class="muted" style="margin:0;font-size:.88rem">Special rounds, poisons, Betrayals and game length are only counted for games saved from December 22, 2026 on (${h.newGames} of ${h.games}).</p>` : ""}
     <div class="rec-sec">GAMES HOSTED</div>
-    <div class="rec-hist">${games.map(([id, g]) => `<div class="r"><span class="muted"><button class="link" type="button" data-game="${id}">${fmtDate(g.at)}</button></span><span class="${g.winner === "traitors" ? "tt" : "tf"}">${g.winner === "traitors" ? "The Traitors won" : "The Faithful won"}</span><span class="muted">${(g.players || []).length} players${g.host.blind ? " · played blind" : ""}</span></div>`).join("")}</div>`;
+    <div class="rec-hist">${games.map(([id, g]) => `<div class="r"><span class="muted"><button class="link" type="button" data-game="${id}">${fmtDate(g.at)}</button></span><span class="${g.winner === "traitors" ? "tt" : "tf"}">${g.winner === "traitors" ? "The Traitors won" : "The Faithful won"}</span><span class="muted">${(g.players || []).length} players${g.host.blind ? " · played blind" : ""}</span></div>`).join("")}</div>
+    ${canMaintain() ? `<div class="rec-sec">HOST MAINTENANCE</div><div class="rec-maint">
+      <form class="line" data-maint="rename-host"><div class="field"><label for="mhName">Name</label><input id="mhName" maxlength="28" value="${escapeHtml(h.name)}"></div><button class="btn small" type="submit">Rename</button></form>
+      <p class="muted" style="margin:0;font-size:.88rem">Renaming to another host's name merges the two.</p>
+      <div class="line"><button class="btn small" type="button" data-rec="host-games">Change which games they hosted</button></div></div>` : ""}`;
 }
 
 /* --- the records pages --- */
@@ -1274,6 +1320,7 @@ function renderRecords(err){
   if (recState.view === "detail" && profilesCache[recState.id]){ renderRecordDetail(el); return; }
   if (recState.view === "game" && gamesCache[recState.id]){ renderGameDetail(el); return; }
   if (recState.view === "host"){ renderHostDetail(el); return; }
+  if (recState.view === "addHost" && canMaintain()){ renderAddHost(el); return; }
   if (recState.view === "addProfile" && canMaintain()){ renderAddProfile(el); return; }
   if (recState.view === "addGame" && canMaintain()){ renderAddGame(el); return; }
   if (recState.view === "importGame" && canMaintain()){ renderImportGame(el); return; }
@@ -1344,7 +1391,7 @@ function renderGameDetail(el){
       return `<div class="r g"><span><span class="place">${i + 1}</span>${r ? `<button class="link" type="button" data-open="${r}">${escapeHtml(profName(e.profileId, e.name))}</button>` : escapeHtml(e.name)}</span><span class="${e.role === "traitor" ? "tt" : "tf"}">${roleLabel(e)}${e.fate ? " · " + escapeHtml(e.fate) : ""}</span>${e.won ? "<b>Won</b>" : `<span class="muted">Lost</span>`}</div>`; }).join("")}</div>
     ${(g.awards || []).length ? `<div class="rec-sec">AWARDS</div><div class="rec-hist">${g.awards.map(a => `<div class="r g"><span>${escapeHtml(a.title)}</span><span>${escapeHtml((a.names || []).join(", "))}</span><span class="muted">${escapeHtml(a.line || "")}</span></div>`).join("")}</div>` : ""}
     ${chart ? `<div class="rec-sec">GAME CHART</div>${chartHtml(chart)}` : ""}
-    ${canMaintain() ? `<div class="rec-sec">GAME MAINTENANCE</div><div class="rec-maint"><form class="line" data-maint="set-host"><div class="field"><label for="mtHost">Host</label><input id="mtHost" maxlength="28" list="mtHostList" value="${escapeHtml((g.host && g.host.name) || "")}" placeholder="Who hosted this game"><datalist id="mtHostList">${hostRecords().map(h => `<option value="${escapeHtml(h.name)}"></option>`).join("")}</datalist></div><label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="mtHostBlind" ${g.host && g.host.blind ? "checked" : ""}> Played blind</label><button class="btn small" type="submit">Save host</button></form><p class="muted" style="margin:0;font-size:.88rem">Deleting a game also takes it off every player's record.</p><div class="line" id="mtConfirm"></div><div class="line"><button class="btn small danger" type="button" data-rec="delete-game">Delete this game</button></div></div>` : ""}`;
+    ${canMaintain() ? `<div class="rec-sec">GAME MAINTENANCE</div><div class="rec-maint"><form class="line" data-maint="set-host"><div class="field"><label for="mtHost">Host</label><input id="mtHost" maxlength="28" list="mtHostList" value="${escapeHtml((g.host && g.host.name) || "")}" placeholder="Who hosted this game">${hostDatalist("mtHostList")}</div><label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="mtHostBlind" ${g.host && g.host.blind ? "checked" : ""}> Played blind</label><button class="btn small" type="submit">Save host</button></form><p class="muted" style="margin:0;font-size:.88rem">Deleting a game also takes it off every player's record.</p><div class="line" id="mtConfirm"></div><div class="line"><button class="btn small danger" type="button" data-rec="delete-game">Delete this game</button></div></div>` : ""}`;
 }
 function renderRecordDetail(el){
   const id = recState.id, p = profilesCache[id];
@@ -1410,7 +1457,7 @@ function renderAddProfile(el){
 // A past game added by hand: who played, their role, how their game ended, and the awards.
 function readGameForm(){
   const f = recState.form; if (!f || !$("agDate")) return;
-  f.date = $("agDate").value; f.winner = $("agWinner").value;
+  f.date = $("agDate").value; f.winner = $("agWinner").value; f.host = $("agHost").value.trim().replace(/\s+/g, " "); f.blind = $("agBlind").checked;
   f.rows = Array.from(document.querySelectorAll("[data-agrow]")).map(r => ({ pid: r.querySelector(".ag-p").value, role: r.querySelector(".ag-r").value, fate: r.querySelector(".ag-f").value }));
   f.awards = Array.from(document.querySelectorAll("[data-agaw]")).map(r => ({ title: r.querySelector(".ag-t").value, pid: r.querySelector(".ag-w").value }));
 }
@@ -1426,6 +1473,8 @@ function renderAddGame(el){
     <form class="rec-maint" data-maint="add-game">
       <div class="line"><div class="field"><label for="agDate">Date played</label><input id="agDate" type="date" value="${escapeHtml(f.date)}" required></div>
         <div class="field"><label for="agWinner">Who won</label><select id="agWinner">${opt("faithful", "The Faithful", f.winner)}${opt("traitors", "The Traitors", f.winner)}</select></div></div>
+      <div class="line"><div class="field"><label for="agHost">Host (optional)</label><input id="agHost" maxlength="28" list="agHostList" value="${escapeHtml(f.host || "")}" placeholder="Who hosted this game">${hostDatalist("agHostList")}</div>
+        <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="agBlind" ${f.blind ? "checked" : ""}> The host played blind</label></div>
       <div class="rec-sec">PLAYERS</div>
       ${f.rows.map((r, i) => `<div class="ag-row" data-agrow="${i}">
         <div class="field"><label>Player ${i + 1}</label><select class="ag-p">${popts(r.pid)}</select></div>
@@ -1468,7 +1517,9 @@ async function saveManualGame(){
   try {
     await applyEntries(gid, at, entries);
     const awards = f.awards.filter(a => a.pid).map(a => ({ title: a.title, line: "", names: [profName(a.pid)] }));
-    await putGame(gid, gameRecord(gid, at, "manual", f.winner, entries, awards, null));
+    const rec = gameRecord(gid, at, "manual", f.winner, entries, awards, null);
+    if (f.host) rec.host = { name: f.host, blind: !!f.blind };
+    await putGame(gid, rec);
     recState.form = null; recState.view = "game"; recState.id = gid; recState.tab = "games";
     toast("Game added to the records"); renderRecords(); window.scrollTo(0, 0);
   } catch(_){ err("The game didn't save. Check your connection and try again."); }
@@ -1556,6 +1607,8 @@ $("recordsView").addEventListener("click", async e => {
   else if (a === "wall"){ recState = { view: "list", tab: "players", id: null, sort: "winrate", q: "", from: null }; show("wallView"); renderWall(); }
   else if (a === "leave") leaveCastle();
   else if (a === "trial-back"){ recState = { view: "list", tab: "players", id: null, sort: "winrate", q: "", from: null }; enterTrial(); }
+  else if (a === "add-host"){ recState.view = "addHost"; recState.hostForm = null; renderRecords(); window.scrollTo(0, 0); }
+  else if (a === "host-games"){ const h = hostRecords().find(x => x.key === recState.id); if (!h) return; recState.hostForm = { name: h.name, blind: false, picked: h.gids.slice(), fixed: true }; recState.view = "addHost"; renderRecords(); window.scrollTo(0, 0); }
   else if (a === "add-profile"){ recState.view = "addProfile"; renderRecords(); window.scrollTo(0, 0); }
   else if (a === "add-game"){ recState.view = "addGame"; recState.form = null; renderRecords(); window.scrollTo(0, 0); }
   else if (a === "import-game"){ recState.view = "importGame"; recState.imp = null; renderRecords(); window.scrollTo(0, 0); }
@@ -1601,6 +1654,8 @@ $("recordsView").addEventListener("submit", async e => {
   const f = e.target.closest("[data-maint]"); if (!f) return;
   e.preventDefault();
   if (f.dataset.maint === "add-game"){ await saveManualGame(); return; }
+  if (f.dataset.maint === "add-host"){ await saveAddHost(); return; }
+  if (f.dataset.maint === "rename-host"){ try { await renameHost(recState.id, $("mhName").value); } catch(_){ toast("That didn't save. Try again."); } return; }
   if (f.dataset.maint === "set-host"){
     const g = gamesCache[recState.id]; if (!g) return;
     const name = $("mtHost").value.trim().replace(/\s+/g, " ");
