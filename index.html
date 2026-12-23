@@ -8029,7 +8029,7 @@ if (Object.values(FIREBASE_CONFIG).some(v => !v || v === "PASTE-HERE")){
       const docRef = p => { const r = doc(fs, p); return {
         id: r.id, path: p,
         get: async () => wrap(await getDoc(r)),
-        set: d => setDoc(r, d), update: d => updateDoc(r, d), delete: () => deleteDoc(r),
+        set: (d, opts) => opts ? setDoc(r, d, opts) : setDoc(r, d), update: d => updateDoc(r, d), delete: () => deleteDoc(r),
         onSnapshot: (next, err) => onSnapshot(r, s => next(wrap(s)), e => err && err(e))
       }; };
       const colRef = p => { const r = collection(fs, p); return {
