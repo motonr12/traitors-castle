@@ -5189,7 +5189,146 @@ function secretNoteHtml(){
   const s = secretT();
   return s && s.note && !s.noteSeen && gameState().started ? `<span class="recommend"><span class="kicker">Secret Traitor</span> <b>${escapeHtml(s.note)}</b> <button class="btn small" type="button" data-act="secret-note-ok">OK</button></span>` : "";
 }
-function recommendHtml(){ return secretNoteHtml() + recommendHtml_(); }
+// Traitors' odds: the tuning simulator, run from where the real game stands.
+function simTraitorOdds(st, G){
+  const TELL = 0.75, NOISE = 1.0, FOCUS = 0.8, SHIELD_P = 0.15, FIRE_END = 0.1;
+  const POOL_N = ["plain", "chain", "deathlist", "marked", "haunt", "dm"];
+  const gauss = () => { let u = 0, v = 0; while (!u) u = Math.random(); while (!v) v = Math.random(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); };
+  const pick = a => a[Math.floor(Math.random() * a.length)];
+  const wpick = (a, w) => { let t = 0; for (const x of w) t += x; let r = Math.random() * t; for (let i = 0; i < a.length; i++){ r -= w[i]; if (r <= 0) return a[i]; } return a[a.length - 1]; };
+  const cullOk = (N, k0) => N <= 13 || N > 20 || (N < 20 && k0 >= 4);
+  let tWins = 0;
+  for (let g = 0; g < G; g++){
+    const N = st.N, small = st.small, FP = st.FP;
+    const role = {}, heat = {}, alive = new Set(), out = st.out.slice();
+    const sd = Math.sqrt(0.25 + 0.25 * st.days);
+    for (const p of st.alive){ role[p.id] = p.T ? "T" : "F"; alive.add(p.id); heat[p.id] = gauss() * sd + (p.T ? 0.5 * TELL * Math.min(st.days, 4) : 0); }
+    for (const id of out) role[id] = "F";
+    const S = { revived: st.revived, culled: st.culled, betrayal: st.betrayal, last: st.last, first: st.first, poison: st.poison, ptr: 0, special: null };
+    const order = st.order;
+    const T = () => [...alive].filter(p => role[p] === "T"), F = () => [...alive].filter(p => role[p] === "F");
+    const kill = p => { alive.delete(p); out.push(p); };
+    const dayHeat = () => { for (const p of alive) heat[p] += (gauss() * NOISE + (role[p] === "T" ? TELL : 0)) * 0.5; };
+    const reviveRole = () => { const k = T().length;
+      if (st.bigRevive) return Math.random() < ({ 0: 1, 1: 0.5, 2: 1 / 3, 3: 0.1 }[k] || 0) ? "T" : "F";
+      return k === 0 ? "T" : k >= 2 ? "F" : Math.random() < (N <= 6 ? 1 / 3 : 1 / 6) ? "T" : "F"; };
+    const doRevive = () => { S.revived = true; const x = pick(out); out.splice(out.indexOf(x), 1); role[x] = "F"; alive.add(x); role[x] = reviveRole(); heat[x] = gauss() * 0.5; };
+    const vote = kind => {
+      dayHeat();
+      const c = [...alive], hot = c.map(x => [x, -heat[x] + gauss() * 0.6]).sort((a, b) => a[1] - b[1]).map(x => x[0]);
+      const air = hot.slice(0, 2); if (hot.length > 2 && Math.random() < 0.7) air.push(pick(hot.slice(2)));
+      const tf = air.filter(x => role[x] === "F"), bloc = tf.length ? tf[0] : (hot.find(x => role[x] === "F") ?? null);
+      const tally = new Map();
+      for (const v of c){
+        const opts = c.filter(x => x !== v); let p;
+        if (role[v] === "T" && bloc !== null && bloc !== v && Math.random() < 0.85) p = bloc;
+        else if (Math.random() < FOCUS){ const a = air.filter(x => x !== v); const A = a.length ? a : opts; p = wpick(A, A.map(x => air.includes(x) ? [2.2, 1.4, 1.0][air.indexOf(x)] : 1)); }
+        else p = wpick(opts, opts.map(x => Math.max(0.05, 1 + heat[x])));
+        tally.set(p, (tally.get(p) || 0) + 1);
+      }
+      const top = Math.max(...tally.values()), tied = [...tally].filter(([, n]) => n === top).map(([x]) => x);
+      if (kind === "showdown"){ const two = [...tally].sort((a, b) => b[1] - a[1]).slice(0, 2).map(x => x[0]); if (two.length === 2) return two.map(x => [x, heat[x] + gauss() * 1.2]).sort((a, b) => b[1] - a[1])[0][0]; }
+      return pick(tied);
+    };
+    const banish = kind => { const b = vote(kind); kill(b); S.last = "B";
+      if (S.poison != null){ const p = S.poison; S.poison = null; if (alive.has(p) && role[b] !== "T") kill(p); } };
+    const murder = (n, kind) => { for (let i = 0; i < n; i++){
+      let f = F(); if (!f.length) return;
+      if (kind === "plain" && Math.random() < 0.35) continue;
+      if (kind === "marked") f = f.sort((a, b) => heat[b] - heat[a]).slice(0, Math.max(3, Math.floor(f.length / 3)));
+      const v = wpick(f, f.map(x => 1 / (1.5 + Math.max(-1, heat[x]))));
+      if (Math.random() < (kind === "chain" ? 0.45 : SHIELD_P)) continue;
+      kill(v); } };
+    const night = () => {
+      S.last = "N"; const n = alive.size, k = T().length;
+      if (S.first && !small){ S.first = false; const f = F(); S.poison = f.length ? pick(f) : null; return; }
+      S.first = false;
+      if (k === 1 && n > 6){ const f = F(); if (f.length) role[pick(f)] = "T"; if (n <= 10 || small) murder(1); return; }
+      if (!small && k >= 3 && (n === 7 || n === 8) && !S.culled && cullOk(N, st.k0)){ S.culled = true; kill(pick(T())); return; }
+      if (!small && N === 20 && k >= 4 && (n === 9 || n === 10) && !S.culled && !S.betrayal){ S.culled = S.betrayal = true; kill(pick(T())); return; }
+      if (!small && N >= 14 && N <= 19 && k >= 4 && (n === 9 || n === 10) && !S.betrayal){ S.betrayal = true; if (Math.random() < 0.35) kill(pick(T())); else murder(1); return; }
+      const sp = S.special; S.special = null;
+      if (sp === "dm"){ murder(2); return; }
+      murder(1, sp);
+    };
+    let res = null;
+    for (let guard = 0; guard < 200 && res === null; guard++){
+      const n = alive.size, k = T().length;
+      if (!k && (S.revived || !st.reviveAt || !out.length)){ res = "F"; break; }
+      if (!F().length){ res = "T"; break; }
+      if (!k && !S.revived && st.reviveAt){ doRevive(); continue; }
+      if (st.reviveAt && !S.revived && out.length && ((small && out.length >= 3) || (!small && n <= st.reviveAt - 1))){ doRevive(); continue; }
+      if (n <= FP && (S.last === "B" || n < FP)) break;
+      const opened = (st.openLeft ? n <= st.openLeft : out.length >= st.openOut) && !S.first;
+      const nxt = opened && S.ptr < order.length && n > 7 ? order[S.ptr] : null;
+      const isNight = POOL_N.includes(nxt);
+      if (S.last === "N"){
+        if (nxt !== null && !isNight){ S.ptr++; if (nxt === "double" && k > 2){ banish(); if (alive.size > FP) banish(); } else banish(nxt); }
+        else banish();
+      } else { if (nxt !== null && isNight){ S.ptr++; S.special = nxt; } night(); }
+    }
+    if (res === null){
+      while (alive.size > 2){ if (!T().length){ res = "F"; break; } if (!F().length){ res = "T"; break; } kill(vote()); if (alive.size <= 3 && Math.random() < FIRE_END) break; }
+      if (res === null) res = T().length ? "T" : "F";
+    }
+    if (res === "T") tWins++;
+  }
+  return tWins / G;
+}
+
+// The host's read on the game: the same simulator, started from where the real game stands.
+// It knows who's in, the roles, which special rounds are left, the revive, the cull and the Fire Pit;
+// it doesn't know who the room suspects, so each player's suspicion starts from what's typical at this point.
+function oddsState(){
+  const g = gameState(); if (!g.started || blindHost()) return null;
+  const R = roleMap() || {}, alive = livingIds(); if (!alive.length) return null;
+  const k = alive.filter(id => R[id] === "traitor").length; if (!k || k === alive.length) return null;   // game's decided
+  const ev = statsNow().events || [], small = smallParty();
+  const nights = ev.filter(e => e.type === "night"), steps = ev.filter(e => e.type === "night" || (e.type === "vote" && !e.revote));
+  const held = poisonHeld(), pl = sizePlan();
+  const order = pl.order || [];
+  // Which planned special rounds are still to come (same matching as the host's "Recommended next").
+  const keyed = ev.map((e, j) => ({ j, k: spEventKey(e) })).filter(x => x.k);
+  let ptr = -1, done = 0;
+  for (const s of order){ const hit = keyed.find(x => x.j > ptr && spKind(x.k) === spKind(s)); if (!hit) break; ptr = hit.j; done++; }
+  const toSim = s => s === "rt" ? "rt" : s;
+  const startR = statsNow().startRoles || {};
+  const living = new Set(alive);
+  return { N: startSize(), small, FP: small ? 4 : 5,
+    alive: alive.map(id => ({ id, T: R[id] === "traitor" })), out: allPlayers().map(p => p.id).filter(id => !living.has(id)),
+    k0: Object.values(startR).filter(r => r === "traitor").length || k,
+    revived: ev.some(e => e.type === "revive"), culled: nights.some(e => e.mode === "cull"), betrayal: nights.some(e => e.mode === "betrayal"),
+    first: !small && !nights.length && !held, poison: held ? poisonVictim(turretState()) : null,
+    last: held ? "N" : steps.length ? (steps[steps.length - 1].type === "night" ? "N" : "B") : "B",
+    order: order.slice(done).map(toSim), openOut: pl.openOut || 0, openLeft: pl.openLeft || 0,
+    reviveAt: reviveOff() ? 0 : small ? 1 : (pl.reviveAt || 0), bigRevive: startSize() > SMALL_PARTY_MAX && !small,
+    days: ev.filter(e => e.type === "vote" && !e.revote).length };
+}
+let oddsCache = { key: "", pct: null }, oddsPending = "";
+function oddsHtml(){
+  if (!isHostView()) return "";
+  const st = oddsState(); if (!st) return "";
+  const key = (gameState().startedAt || "") + "|" + JSON.stringify(st);
+  if (oddsCache.key !== key && oddsPending !== key){
+    oddsPending = key;
+    setTimeout(() => {
+      const pct = Math.round(simTraitorOdds(st, 3000) * 100);
+      const hk = "odds|" + (gameState().startedAt || "");
+      let hist = []; try { hist = JSON.parse(store.get(hk) || "[]"); } catch(_){}
+      let h = 0; for (let i = 0; i < key.length; i++) h = (h * 31 + key.charCodeAt(i)) | 0;   // a short fingerprint of the position
+      if (!hist.length || hist[hist.length - 1].key !== h) hist.push({ key: h, pct });
+      try { store.set(hk, JSON.stringify(hist.slice(-40))); } catch(_){}
+      oddsCache = { key, pct, prev: hist.length > 1 ? hist[hist.length - 2].pct : null }; oddsPending = "";
+      renderWall();
+    }, 30);
+  }
+  if (oddsCache.key !== key && oddsCache.pct === null) return `<span class="recommend"><span class="kicker">Traitors' chances</span> <b>working it out…</b></span>`;
+  const c = oddsCache, d = c.prev == null ? 0 : c.pct - c.prev;
+  const trend = c.prev == null || Math.abs(d) < 2 ? "" :   // a point either way is just the dice
+    ` <span class="muted">(${d > 0 ? "up" : "down"} from ${c.prev}%)</span>`;
+  return `<span class="recommend"><span class="kicker">Traitors' chances</span> <b>${c.pct}%</b>${trend}</span>`;
+}
+function recommendHtml(){ return secretNoteHtml() + oddsHtml() + recommendHtml_(); }
 function recommendHtml_(){
   const r = recommendNext(); if (!r) return "";
   if (blindHost()){
