@@ -1,0 +1,27 @@
+# Sends firestore.rules to Firebase whenever it changes on main (or when run by hand from the Actions tab).
+# Needs one repository secret, FIREBASE_SERVICE_ACCOUNT: the whole JSON key from
+# Firebase console > Project settings > Service accounts > Generate new private key.
+name: Deploy Firestore rules
+on:
+  push:
+    branches: [main]
+    paths:
+      - firestore.rules
+      - .github/workflows/firestore-rules.yml
+      - .github/scripts/deploy-rules.mjs
+  workflow_dispatch:
+concurrency: firestore-rules
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Install the Firebase Admin SDK
+        run: npm install --no-save --prefix .github/scripts firebase-admin@12
+      - name: Publish the rules
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: node .github/scripts/deploy-rules.mjs
