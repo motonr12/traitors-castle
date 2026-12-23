@@ -10,6 +10,7 @@ service cloud.firestore {
     function memberDoc() { return /databases/$(database)/documents/members/$(me()); }
     function isMember() { return signedIn() && (isHost() || exists(memberDoc())); }
     function isPlayer() { return signedIn() && exists(memberDoc()) && get(memberDoc()).data.kind == "player"; }
+    function isRecordsHost() { return signedIn() && exists(memberDoc()) && get(memberDoc()).data.kind == "recordsHost"; }
     function codes() { return get(/databases/$(database)/documents/private/codes).data; }
     function self(id) { return signedIn() && me() == id; }
 
@@ -34,7 +35,7 @@ service cloud.firestore {
         && request.resource.data.code == codes().host;
       allow delete: if self(uid);
     }
-    // Entering the player, community screen or trial code makes this device a member.
+    // Entering the player, community screen, trial, records or records-host code makes this device a member.
     match /members/{uid} {
       allow read: if self(uid) || isHost();
       allow create, update: if self(uid)
@@ -42,7 +43,9 @@ service cloud.firestore {
         && (
           (request.resource.data.kind == "player" && request.resource.data.code == codes().player) ||
           (request.resource.data.kind == "screen" && request.resource.data.code == codes().screen) ||
-          (request.resource.data.kind == "trial"  && request.resource.data.code == codes().trial)
+          (request.resource.data.kind == "trial"  && request.resource.data.code == codes().trial) ||
+          (request.resource.data.kind == "records" && codes().get("records", "") != "" && request.resource.data.code == codes().records) ||
+          (request.resource.data.kind == "recordsHost" && codes().get("recordsHost", "") != "" && request.resource.data.code == codes().recordsHost)
         );
     }
 
@@ -67,7 +70,13 @@ service cloud.firestore {
     match /tpicks/{id} { allow read: if isHost() || self(id); allow write: if isHost() || (self(id) && isPlayer()); }
     match /fpicks/{id} { allow read: if isHost() || self(id); allow write: if isHost() || (self(id) && isPlayer()); }
     match /cpicks/{id} { allow read: if isHost() || self(id); allow write: if isHost() || (self(id) && isPlayer()); }
+    match /svotes/{id} { allow read: if isHost() || self(id); allow write: if isHost() || (self(id) && isPlayer()); }
     match /ghost/{id}  { allow read: if isHost() || self(id); allow write: if isHost() || (self(id) && isPlayer()); }
+
+    // The records: everyone in the castle can read career profiles and saved games;
+    // only the host's device and the records host change them.
+    match /profiles/{id}   { allow read: if isMember(); allow write: if isHost() || isRecordsHost(); }
+    match /savedGames/{id} { allow read: if isMember(); allow write: if isHost() || isRecordsHost(); }
 
     // The upcoming game: anyone who opens the site sees the date and when each missive unseals.
     match /teaser/{doc} { allow read: if signedIn(); allow write: if isHost(); }
