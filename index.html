@@ -1143,7 +1143,11 @@ async function saveGameToRecords(){
     }
     let chart = null; try { chart = JSON.stringify(chartModel() || null); } catch(_){}
     const nm = id => (allPlayers().find(p => p.id === id) || {}).name || "?";
-    await putGame(gid, gameRecord(gid, now, "live", plan.winner, entries, awards.map(a => ({ title: a.title, line: a.line || "", names: (a.ids || []).map(nm) })), chart));
+    const rec = gameRecord(gid, now, "live", plan.winner, entries, awards.map(a => ({ title: a.title, line: a.line || "", names: (a.ids || []).map(nm) })), chart);
+    const hc = hostCardView() || {};
+    rec.host = { name: String(hc.name || "").trim(), blind: !!blindHost() };
+    rec.hs = hostingStats();
+    await putGame(gid, rec);
     const summary = { gameId: gid, at: now, winner: plan.winner, players: {} };
     entries.forEach(e => { if (!e.skipped) summary.players[e.playerId] = { profileId: e.profileId, name: e.name, won: e.won, teamWon: e.teamWon, role: e.role, before: e.before, after: e.after, awards: e.awards }; });
     if (isTrial()){ try { localStorage.setItem(TRIAL_SUMMARY_KEY, JSON.stringify(summary)); } catch(_){} }
@@ -1151,6 +1155,94 @@ async function saveGameToRecords(){
     toast("Saved to the records");
   } catch(e){ console.error("Saving to the records failed", e); toast("The game couldn't be saved to the records. Try again."); }
   finally { savingGame = false; fireKey = ""; renderWall(); }
+}
+
+/* --- hosts: who ran each game, and what their castles were like --- */
+// What a game adds to its host's record beyond what the players' entries already hold.
+function hostingStats(){
+  const ev = (statsNow().events || []), sp = {};
+  const bump = k => sp[k] = (sp[k] || 0) + 1;
+  const NIGHT_SP = { plain: "Murder in plain sight", chain: "Safety Chain", dmurder: "Double murder", deathlist: "Death list", marked: "The Marked", haunt: "Haunting" };
+  ev.filter(e => e.type === "night").forEach(e => { if (NIGHT_SP[e.mode]) bump(NIGHT_SP[e.mode]); });
+  const seen = new Set();
+  ev.filter(e => e.type === "vote" && !e.revote && !e.endgame).forEach(e => {
+    const k = e.double ? "Double banishment" : SP_NAME[e.special] || null;
+    if (!k || seen.has(k + "|" + e.round)) return; seen.add(k + "|" + e.round); bump(k);
+  });
+  let rounds = null; try { rounds = buildChart().cols.length || null; } catch(_){}
+  const startedAt = +gameState().startedAt || 0, endedAt = ev.length ? Math.max(...ev.map(e => e.at || 0)) : 0;
+  return { specials: sp, poisons: ev.filter(e => e.type === "night" && e.poison).length,
+    betrayals: ev.filter(e => e.type === "night" && e.mode === "betrayal").length,
+    rounds, minutes: startedAt && endedAt > startedAt ? (Math.round((endedAt - startedAt) / 60000) || null) : null };
+}
+const hostKeyOf = g => g && g.host && g.host.name ? nameKey(g.host.name) : "";
+function hostRecords(){
+  const H = {};
+  Object.entries(gamesCache).forEach(([gid, g]) => {
+    const k = hostKeyOf(g); if (!k) return;
+    const h = H[k] || (H[k] = { key: k, name: g.host.name, games: 0, last: 0, lastName: 0, players: 0, biggest: 0, guests: new Set(), fWins: 0, tWins: 0, perfect: 0, lazarus: 0,
+      murders: 0, banished: 0, culls: 0, revives: 0, recruits: 0, saves: 0, specials: {}, poisons: 0, betrayals: 0, blind: 0, rounds: 0, roundGames: 0, minutes: 0, timedGames: 0, newGames: 0, gids: [] });
+    const ps = g.players || [];
+    h.games++; h.gids.push(gid);
+    if ((g.at || 0) >= h.lastName){ h.lastName = g.at || 0; h.name = g.host.name; }
+    h.last = Math.max(h.last, g.at || 0);
+    h.players += ps.length; h.biggest = Math.max(h.biggest, ps.length);
+    ps.forEach(e => h.guests.add(resolveProfile(e.profileId) || "n:" + nameKey(e.name)));
+    if (g.winner === "traitors") h.tWins++; else h.fWins++;
+    (g.awards || []).forEach(a => { const c = Math.max(1, (a.names || []).length); if (a.title === "Perfect Game") h.perfect += c; if (a.title === "Lazarus") h.lazarus += c; });
+    ps.forEach(e => { const d = e.delta || {}; h.murders += d.murdered || 0; h.banished += d.banished || 0; h.culls += d.culled || 0; h.revives += d.revived || 0; h.saves += d.shieldSaves || 0; if (e.recruited) h.recruits++; });
+    if (g.host.blind) h.blind++;
+    if (g.hs){
+      h.newGames++;
+      Object.entries(g.hs.specials || {}).forEach(([n, c]) => h.specials[n] = (h.specials[n] || 0) + c);
+      h.poisons += g.hs.poisons || 0; h.betrayals += g.hs.betrayals || 0;
+      if (g.hs.rounds){ h.rounds += g.hs.rounds; h.roundGames++; }
+      if (g.hs.minutes){ h.minutes += g.hs.minutes; h.timedGames++; }
+    }
+  });
+  const list = Object.values(H);
+  // Titles go to the leader in each, once there's more than one host to compare (or a clear count to show).
+  const top = (k) => { const m = Math.max(0, ...list.map(h => h[k])); return m > 0 ? list.filter(h => h[k] === m).map(h => h.key) : []; };
+  const titles = {}; const give = (keys, t) => keys.forEach(k => (titles[k] = titles[k] || []).push(t));
+  give(top("games"), "The Puppet Master"); give(top("murders"), "Bloodbath Host"); give(top("saves"), "Mercy");
+  list.forEach(h => { if (h.blind) give([h.key], "Played Blind" + (h.blind > 1 ? " ×" + h.blind : "")); h.titles = titles[h.key] || []; });
+  return list;
+}
+const fmtMins = m => m >= 60 ? Math.floor(m / 60) + "h " + String(m % 60).padStart(2, "0") + "m" : m + " min";
+function renderHostsList(el, tabs){
+  const list = hostRecords().sort((a, b) => (b.games - a.games) || (b.last - a.last) || a.name.localeCompare(b.name));
+  const unset = Object.values(gamesCache).filter(g => !hostKeyOf(g)).length;
+  el.innerHTML = `${recordsTop()}
+    <h2 class="display">Every host</h2>${tabs}
+    <div class="rec-list">${list.length ? list.map((h, i) => `<button type="button" class="rec-row" data-host="${escapeHtml(h.key)}"><span class="rk">${i + 1}</span>${thumb({ name: h.name })}<span><span class="nm">${escapeHtml(h.name)}</span><br><span class="sub">${h.players} players hosted · last hosted ${fmtDate(h.last)}${h.titles.length ? " · " + escapeHtml(h.titles.join(", ")) : ""}</span></span><span class="big">${h.games}<small>${h.games === 1 ? "GAME" : "GAMES"}</small></span></button>`).join("")
+      : `<p class="muted">No hosts yet. Each game saved to the records from now on remembers its host: the name on the host's portrait card.</p>`}</div>
+    ${unset ? `<p class="muted" style="margin:0;font-size:.88rem">${unset} saved ${unset === 1 ? "game has" : "games have"} no host yet${canMaintain() ? ". Open a game in Saved games to set its host." : ". The records host can set it on each game."}</p>` : ""}`;
+}
+function renderHostDetail(el){
+  const h = hostRecords().find(x => x.key === recState.id);
+  if (!h){ recState.view = "list"; renderRecords(); return; }
+  const tile = (v, l, cls) => `<div class="rec-tile"><div class="v ${cls || ""}">${v}</div><div class="l">${l}</div></div>`;
+  const sp = Object.entries(h.specials).sort((a, b) => b[1] - a[1]), spTotal = sp.reduce((a, [, c]) => a + c, 0);
+  const games = h.gids.map(id => [id, gamesCache[id]]).sort((a, b) => (b[1].at || 0) - (a[1].at || 0));
+  const partial = h.newGames < h.games;
+  el.innerHTML = `<div class="rec-top"><span class="kick">The records · Host</span><button class="link" type="button" data-rec="list">All hosts</button></div>
+    <div class="rec-hero"><div class="frame">${thumb({ name: h.name })}</div><div><h2 class="display">${escapeHtml(h.name)}</h2>
+      <p class="muted" style="margin:4px 0 0">${h.games} ${h.games === 1 ? "game" : "games"} hosted<br>Last hosted ${fmtDate(h.last)}</p></div></div>
+    ${h.titles.length ? `<div class="rec-aw">${h.titles.map(t => `<span>${escapeHtml(t)}</span>`).join("")}</div>` : ""}
+    <div class="rec-sec">HOSTING RECORD</div>
+    <div class="rec-grid">${tile(h.games, "Games hosted")}${tile(h.players, "Players hosted")}${tile(h.biggest, "Biggest castle")}${tile(h.guests.size, "Different guests")}</div>
+    <div class="rec-sec">HOW THEIR GAMES TURNED OUT</div>
+    <div class="rec-grid">${tile(h.fWins + " / " + h.games, "Faithful wins · " + pct(h.fWins, h.games) + "%", "tf")}${tile(h.tWins + " / " + h.games, "Traitor wins · " + pct(h.tWins, h.games) + "%", "tt")}${tile(h.perfect, "Perfect Games awarded")}${tile(h.lazarus, "Lazarus awards")}</div>
+    <div class="rec-sec">THE DRAMA THEY SERVED UP</div>
+    <div class="rec-grid">${tile(h.murders, "Murders overseen")}${tile(h.banished, "Banishments overseen")}${tile(h.saves, "Shield saves")}${tile(spTotal, "Special rounds run" + (sp.length ? " · most used: " + escapeHtml(sp[0][0]) : ""))}</div>
+    ${sp.length ? `<div class="rec-aw">${sp.map(([n, c]) => `<span>${escapeHtml(n)} ×${c}</span>`).join("")}</div>` : ""}
+    <div class="rec-sec">TWISTS</div>
+    <div class="rec-grid">${tile(h.poisons, "Poisons sealed")}${tile(h.revives, "Revives granted")}${tile(h.recruits, "Recruits made")}${tile(h.culls, "Culls")}${tile(h.betrayals, "Betrayals")}</div>
+    <div class="rec-sec">GAME LENGTH</div>
+    <div class="rec-grid">${tile(h.roundGames ? (Math.round(h.rounds / h.roundGames * 10) / 10) : "—", "Average rounds per game")}${tile(h.timedGames ? fmtMins(Math.round(h.minutes / h.timedGames)) : "—", "Average game time")}</div>
+    ${partial ? `<p class="muted" style="margin:0;font-size:.88rem">Special rounds, poisons, Betrayals and game length are only counted for games saved from December 22, 2026 on (${h.newGames} of ${h.games}).</p>` : ""}
+    <div class="rec-sec">GAMES HOSTED</div>
+    <div class="rec-hist">${games.map(([id, g]) => `<div class="r"><span class="muted"><button class="link" type="button" data-game="${id}">${fmtDate(g.at)}</button></span><span class="${g.winner === "traitors" ? "tt" : "tf"}">${g.winner === "traitors" ? "The Traitors won" : "The Faithful won"}</span><span class="muted">${(g.players || []).length} players${g.host.blind ? " · played blind" : ""}</span></div>`).join("")}</div>`;
 }
 
 /* --- the records pages --- */
@@ -1181,14 +1273,16 @@ function renderRecords(err){
   const el = $("recordsView"); if (!el || el.hidden) return;
   if (recState.view === "detail" && profilesCache[recState.id]){ renderRecordDetail(el); return; }
   if (recState.view === "game" && gamesCache[recState.id]){ renderGameDetail(el); return; }
+  if (recState.view === "host"){ renderHostDetail(el); return; }
   if (recState.view === "addProfile" && canMaintain()){ renderAddProfile(el); return; }
   if (recState.view === "addGame" && canMaintain()){ renderAddGame(el); return; }
   if (recState.view === "importGame" && canMaintain()){ renderImportGame(el); return; }
   if (recState.from === "player"){ show("wallView"); renderWall(); return; }
   recState.view = "list";
   const tab = recState.tab || "players";
-  const tabs = `<div class="rec-chips" role="group" aria-label="Records section"><button type="button" data-tab="players" aria-pressed="${tab === "players"}">Players</button><button type="button" data-tab="games" aria-pressed="${tab === "games"}">Saved games</button></div>`;
+  const tabs = `<div class="rec-chips" role="group" aria-label="Records section"><button type="button" data-tab="players" aria-pressed="${tab === "players"}">Players</button><button type="button" data-tab="hosts" aria-pressed="${tab === "hosts"}">Hosts</button><button type="button" data-tab="games" aria-pressed="${tab === "games"}">Saved games</button></div>`;
   if (tab === "games"){ renderGamesList(el, tabs, err); return; }
+  if (tab === "hosts"){ renderHostsList(el, tabs); return; }
   const sort = SORTS.find(x => x[0] === recState.sort) || SORTS[0];
   const q = nameKey(recState.q);
   // Win rate and detective rate only rank players with 3 or more games; everyone else follows them.
@@ -1244,13 +1338,13 @@ function renderGameDetail(el){
   const rows = placementOrder(g.players || []);
   el.innerHTML = `<div class="rec-top"><span class="kick">The records · Saved game</span><button class="link" type="button" data-rec="list">All games</button></div>
     <h2 class="display">${fmtLong(g.at)}</h2>
-    <div class="rec-tile"><div class="v ${tw ? "tt" : "tf"}">${tw ? "The Traitors won" : "The Faithful won"}</div><div class="l">${(g.players || []).length} players${g.source === "manual" ? " · added by hand" : ""}</div></div>
+    <div class="rec-tile"><div class="v ${tw ? "tt" : "tf"}">${tw ? "The Traitors won" : "The Faithful won"}</div><div class="l">${(g.players || []).length} players${g.source === "manual" ? " · added by hand" : ""}${hostKeyOf(g) ? ` · hosted by <button class="link" type="button" data-host="${escapeHtml(hostKeyOf(g))}">${escapeHtml(g.host.name)}</button>${g.host.blind ? " (playing blind)" : ""}` : ""}</div></div>
     <div class="rec-sec">PLAYERS</div>
     <div class="rec-hist">${rows.map((e, i) => { const r = resolveProfile(e.profileId);
       return `<div class="r g"><span><span class="place">${i + 1}</span>${r ? `<button class="link" type="button" data-open="${r}">${escapeHtml(profName(e.profileId, e.name))}</button>` : escapeHtml(e.name)}</span><span class="${e.role === "traitor" ? "tt" : "tf"}">${roleLabel(e)}${e.fate ? " · " + escapeHtml(e.fate) : ""}</span>${e.won ? "<b>Won</b>" : `<span class="muted">Lost</span>`}</div>`; }).join("")}</div>
     ${(g.awards || []).length ? `<div class="rec-sec">AWARDS</div><div class="rec-hist">${g.awards.map(a => `<div class="r g"><span>${escapeHtml(a.title)}</span><span>${escapeHtml((a.names || []).join(", "))}</span><span class="muted">${escapeHtml(a.line || "")}</span></div>`).join("")}</div>` : ""}
     ${chart ? `<div class="rec-sec">GAME CHART</div>${chartHtml(chart)}` : ""}
-    ${canMaintain() ? `<div class="rec-sec">GAME MAINTENANCE</div><div class="rec-maint"><p class="muted" style="margin:0;font-size:.88rem">Deleting a game also takes it off every player's record.</p><div class="line" id="mtConfirm"></div><div class="line"><button class="btn small danger" type="button" data-rec="delete-game">Delete this game</button></div></div>` : ""}`;
+    ${canMaintain() ? `<div class="rec-sec">GAME MAINTENANCE</div><div class="rec-maint"><form class="line" data-maint="set-host"><div class="field"><label for="mtHost">Host</label><input id="mtHost" maxlength="28" list="mtHostList" value="${escapeHtml((g.host && g.host.name) || "")}" placeholder="Who hosted this game"><datalist id="mtHostList">${hostRecords().map(h => `<option value="${escapeHtml(h.name)}"></option>`).join("")}</datalist></div><label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="mtHostBlind" ${g.host && g.host.blind ? "checked" : ""}> Played blind</label><button class="btn small" type="submit">Save host</button></form><p class="muted" style="margin:0;font-size:.88rem">Deleting a game also takes it off every player's record.</p><div class="line" id="mtConfirm"></div><div class="line"><button class="btn small danger" type="button" data-rec="delete-game">Delete this game</button></div></div>` : ""}`;
 }
 function renderRecordDetail(el){
   const id = recState.id, p = profilesCache[id];
@@ -1454,6 +1548,7 @@ $("recordsView").addEventListener("click", async e => {
   const tabB = e.target.closest("[data-tab]"); if (tabB){ recState.tab = tabB.dataset.tab; recState.view = "list"; renderRecords(); return; }
   const sortB = e.target.closest("[data-sort]"); if (sortB){ recState.sort = sortB.dataset.sort; renderRecords(); return; }
   const open = e.target.closest("[data-open]"); if (open){ recState.view = "detail"; recState.id = open.dataset.open; renderRecords(); window.scrollTo(0, 0); return; }
+  const oh = e.target.closest("[data-host]"); if (oh){ recState.view = "host"; recState.id = oh.dataset.host; recState.tab = "hosts"; renderRecords(); window.scrollTo(0, 0); return; }
   const og = e.target.closest("[data-game]"); if (og){ recState.view = "game"; recState.id = og.dataset.game; recState.tab = "games"; renderRecords(); window.scrollTo(0, 0); return; }
   const b = e.target.closest("[data-rec]"); if (!b) return;
   const a = b.dataset.rec;
@@ -1506,6 +1601,13 @@ $("recordsView").addEventListener("submit", async e => {
   const f = e.target.closest("[data-maint]"); if (!f) return;
   e.preventDefault();
   if (f.dataset.maint === "add-game"){ await saveManualGame(); return; }
+  if (f.dataset.maint === "set-host"){
+    const g = gamesCache[recState.id]; if (!g) return;
+    const name = $("mtHost").value.trim().replace(/\s+/g, " ");
+    try { await putGame(recState.id, { ...g, host: { name, blind: $("mtHostBlind").checked } }); toast(name ? "Host saved" : "Host cleared"); renderRecords(); }
+    catch(_){ toast("That didn't save. Try again."); }
+    return;
+  }
   if (f.dataset.maint === "add-profile"){
     const name = $("apName").value.trim().replace(/\s+/g, " ");
     if (!name){ $("apError").textContent = "Enter a name."; return; }
@@ -5377,7 +5479,7 @@ async function applyBreakfast(m, plan){
   await putMurder({ ...m, applied: true });
   const n0 = (statsNow().events || []).length;
   if (plan.special === "haunt" && plan.victim) await setHaunt({ id: plan.victim, at: Date.now() }).catch(()=>{});
-  await logEvent({ type:"night", kind: plan.recruit ? "recruit" : plan.victim ? "murder" : plan.saved ? "shielded" : plan.secretHit ? "secretHit" : plan.poison && plan.poison.kind === "wasted" ? "poisonWasted" : plan.poison && plan.poison.kind === "antidote" ? "antidote" : "none", id: plan.recruit || plan.victim || plan.saved || plan.secretHit || null, mode: plan.special || plan.mode || "murder", shields: plan.shields || [],
+  await logEvent({ type:"night", kind: plan.recruit ? "recruit" : plan.victim ? "murder" : plan.saved ? "shielded" : plan.secretHit ? "secretHit" : plan.poison && plan.poison.kind === "wasted" ? "poisonWasted" : plan.poison && plan.poison.kind === "antidote" ? "antidote" : "none", id: plan.recruit || plan.victim || plan.saved || plan.secretHit || null, mode: plan.special || plan.mode || "murder", poison: !!plan.poison, shields: plan.shields || [],
     ...(plan.recruit && (plan.victim || plan.saved) ? { murdered: plan.victim || null, saved: plan.saved || null } : {}) });
   for (const v of (plan.victims || (plan.victim ? [plan.victim] : []))){
     await setStatus(v, "murdered");
