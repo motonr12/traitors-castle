@@ -5304,24 +5304,49 @@ function oddsState(){
     reviveAt: reviveOff() ? 0 : small ? 1 : (pl.reviveAt || 0), bigRevive: startSize() > SMALL_PARTY_MAX && !small,
     days: ev.filter(e => e.type === "vote" && !e.revote).length };
 }
-let oddsCache = { key: "", pct: null }, oddsPending = "";
+let oddsCache = { key: "", pct: null }, oddsPending = "", oddsBusy = false, oddsNext = null;
+// The simulation runs in a background worker so the host's screen never freezes (about 2 s of work on a phone).
+// If the browser won't start a worker, it runs in small slices between screen updates instead.
+let oddsWorker = null, oddsWorkerDead = false, oddsSeq = 0; const oddsWaiting = {};
+function oddsSlices(st, G, done){
+  let n = 0, t = 0; const step = () => { const k = Math.min(100, G - n); t += simTraitorOdds(st, k) * k; n += k; if (n < G) setTimeout(step, 0); else done(t / G); }; setTimeout(step, 0);
+}
+function oddsRun(st, G, done){
+  if (!oddsWorkerDead && typeof Worker !== "undefined"){
+    try {
+      if (!oddsWorker){
+        const src = simTraitorOdds.toString() + "\nonmessage = e => postMessage({ id: e.data.id, p: simTraitorOdds(e.data.st, e.data.G) });";
+        oddsWorker = new Worker(URL.createObjectURL(new Blob([src], { type: "text/javascript" })));
+        oddsWorker.onmessage = e => { const w = oddsWaiting[e.data.id]; delete oddsWaiting[e.data.id]; if (w) w.done(e.data.p); };
+        oddsWorker.onerror = ev => { ev.preventDefault && ev.preventDefault(); oddsWorkerDead = true; try { oddsWorker.terminate(); } catch(_){} oddsWorker = null;
+          Object.keys(oddsWaiting).forEach(id => { const w = oddsWaiting[id]; delete oddsWaiting[id]; oddsSlices(w.st, w.G, w.done); }); };
+      }
+      const id = ++oddsSeq; oddsWaiting[id] = { st, G, done }; oddsWorker.postMessage({ id, st, G }); return;
+    } catch(_){ oddsWorkerDead = true; oddsWorker = null; }
+  }
+  oddsSlices(st, G, done);
+}
+function oddsStart(key, st){
+  if (oddsBusy){ oddsNext = { key, st }; return; }   // one run at a time; the newest position waits its turn
+  oddsBusy = true; oddsPending = key;
+  oddsRun(st, 2500, p => {
+    const pct = Math.round(p * 100);
+    const hk = "odds|" + (gameState().startedAt || "");
+    let hist = []; try { hist = JSON.parse(store.get(hk) || "[]"); } catch(_){}
+    let h = 0; for (let i = 0; i < key.length; i++) h = (h * 31 + key.charCodeAt(i)) | 0;   // a short fingerprint of the position
+    if (!hist.length || hist[hist.length - 1].key !== h) hist.push({ key: h, pct });
+    try { store.set(hk, JSON.stringify(hist.slice(-40))); } catch(_){}
+    oddsCache = { key, pct, prev: hist.length > 1 ? hist[hist.length - 2].pct : null }; oddsPending = ""; oddsBusy = false;
+    const nx = oddsNext; oddsNext = null;
+    if (nx && nx.key !== key) oddsStart(nx.key, nx.st);
+    renderWall();
+  });
+}
 function oddsHtml(){
   if (!isHostView()) return "";
   const st = oddsState(); if (!st) return "";
   const key = (gameState().startedAt || "") + "|" + JSON.stringify(st);
-  if (oddsCache.key !== key && oddsPending !== key){
-    oddsPending = key;
-    setTimeout(() => {
-      const pct = Math.round(simTraitorOdds(st, 3000) * 100);
-      const hk = "odds|" + (gameState().startedAt || "");
-      let hist = []; try { hist = JSON.parse(store.get(hk) || "[]"); } catch(_){}
-      let h = 0; for (let i = 0; i < key.length; i++) h = (h * 31 + key.charCodeAt(i)) | 0;   // a short fingerprint of the position
-      if (!hist.length || hist[hist.length - 1].key !== h) hist.push({ key: h, pct });
-      try { store.set(hk, JSON.stringify(hist.slice(-40))); } catch(_){}
-      oddsCache = { key, pct, prev: hist.length > 1 ? hist[hist.length - 2].pct : null }; oddsPending = "";
-      renderWall();
-    }, 30);
-  }
+  if (oddsCache.key !== key && oddsPending !== key && !(oddsNext && oddsNext.key === key)) oddsStart(key, st);
   if (oddsCache.key !== key && oddsCache.pct === null) return `<span class="recommend"><span class="kicker">Traitors' chances</span> <b>working it out…</b></span>`;
   const c = oddsCache, d = c.prev == null ? 0 : c.pct - c.prev;
   const trend = c.prev == null || Math.abs(d) < 2 ? "" :   // a point either way is just the dice
