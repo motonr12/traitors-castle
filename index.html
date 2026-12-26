@@ -8113,7 +8113,7 @@ function confRecHtml(v){
   if (confRec && confRec.state === "recording"){
     const left = Math.max(0, Math.ceil((confRec.started + CONF_REC_MS - Date.now()) / 1000));
     return `<div class="conf-rec"><span class="kicker">Recording · ${left}s</span><p style="margin:0">${escapeHtml(q)}</p><video class="conf-live" muted playsinline></video>
-      <div class="acts"><button class="btn solid danger" type="button" data-conf="rec-stop">Stop</button></div></div>`;
+      <div class="acts"><button class="btn danger" type="button" data-conf="rec-stop">Stop recording</button></div></div>`;
   }
   if (confRec && confRec.state === "starting") return `<div class="conf-rec"><span class="kicker">Camera</span><p class="muted" style="margin:0">Starting the camera…</p></div>`;
   return `<div class="conf-rec"><span class="kicker">A confession (optional)</span><p style="margin:0">${escapeHtml(q)}</p><p class="muted" style="margin:0">Answer to the camera in 20 seconds or less. It stays on this device until the game is over.</p>
