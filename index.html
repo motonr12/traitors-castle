@@ -807,6 +807,7 @@ details.ghost-block > summary:focus-visible{outline:2px solid var(--parchment);o
         <div style="display:flex;align-items:flex-end"><button class="btn" type="submit">Save codes</button></div>
       </form>
       <div id="confSettings" class="conf-settings" style="display:flex;flex-direction:column;gap:12px;border-top:1px solid var(--brass-dim);padding-top:18px"></div>
+      <div id="filmTools" style="display:flex;flex-direction:column;gap:12px;border-top:1px solid var(--brass-dim);padding-top:18px"></div>
       <form id="upcomingForm" class="upcoming-form" autocomplete="off" style="display:flex;flex-direction:column;gap:14px;border-top:1px solid var(--brass-dim);padding-top:18px">
         <h3 style="font-size:1.1rem">Upcoming game</h3>
         <p class="muted" style="margin:0">Set the date of the big game and an "Upcoming game" button appears on the castle's front page. It opens a teaser page with a countdown and your cryptic missives. Each missive stays sealed until its date, and the database won't hand it to anyone before then.</p>
@@ -3104,7 +3105,7 @@ function renderWall(){
   renderPlainStage();
   renderChain(false);
   renderConfStage();
-  if (isHostView()) renderConfSettings();
+  if (isHostView()){ renderConfSettings(); renderFilmTools(); }
   const wall = $("wall");
   if (isConfDevice() && !confVisit){ wall.innerHTML = ""; applyScreenLayout(); return; }
   queueMicrotask(renderHostCorner);
@@ -5453,7 +5454,7 @@ function oddsHtml(){
     ` <span class="muted">(${d > 0 ? "up" : "down"} from ${c.prev}%)</span>`;
   return `<span class="recommend"><span class="kicker">Traitors' chances</span> <b>${c.pct}%</b>${trend}</span>`;
 }
-function recommendHtml(){ return secretNoteHtml() + confHostHtml() + oddsHtml() + recommendHtml_(); }
+function recommendHtml(){ return secretNoteHtml() + confHostHtml() + oddsHtml() + recommendHtml_() + (gameState().started ? `<div class="acts" style="margin-top:6px"><button class="link" type="button" data-film="mark">Mark a moment for the video</button></div>` : ""); }
 function recommendHtml_(){
   const r = recommendNext(); if (!r) return "";
   if (blindHost()){
@@ -5741,6 +5742,7 @@ async function turretAutomation(){
   turretBusy = true;
   try {
     await confManage().catch(()=>{});
+    await filmWatch().catch(()=>{});
     const t = turretState(), now = Date.now();
     if (t && t.phase === "decide"){
       const P = picksMap();
@@ -8269,6 +8271,7 @@ $("confStage").addEventListener("click", async e => {
   else if (act === "reel-close"){ if (confReel && confReel.url) URL.revokeObjectURL(confReel.url); confReel = null; confKey = ""; renderWall(); }
   else if (act === "reel-next" || act === "reel-prev"){ if (confReel){ confReel.i = Math.max(0, Math.min(confReel.clips.length - 1, confReel.i + (act === "reel-next" ? 1 : -1))); confKey = ""; renderWall(); } }
   else if (act === "reel-download") downloadConfClip();
+  else if (act === "reel-download-all") downloadAllConfClips();
   else if (act === "reel-clear"){ confReel.confirm = true; confKey = ""; renderWall(); }
   else if (act === "reel-clear-no"){ confReel.confirm = false; confKey = ""; renderWall(); }
   else if (act === "reel-clear-yes"){ await confClipsClear(); confReel = null; confKey = ""; toast("Every confession deleted"); renderWall(); }
@@ -8353,7 +8356,7 @@ function renderConfReel(stage){
       <p class="muted" style="margin:0">${escapeHtml(c.prompt || "")}</p>
       <video class="conf-reel" src="${R.url}" controls autoplay playsinline></video>
       <div class="acts"><button class="btn" type="button" data-conf="reel-prev" ${R.i ? "" : "disabled"}>Previous</button><button class="btn solid" type="button" data-conf="reel-next" ${R.i < R.clips.length - 1 ? "" : "disabled"}>Next</button></div>
-      <div class="acts"><button class="link" type="button" data-conf="reel-download">Download this clip</button>
+      <div class="acts"><button class="link" type="button" data-conf="reel-download">Download this clip</button><button class="link" type="button" data-conf="reel-download-all">Download all (${R.clips.length})</button>
         ${R.confirm ? `<span class="confirm" style="flex-direction:row;gap:8px">Delete every confession on this device? <button class="btn small danger" type="button" data-conf="reel-clear-yes">Yes, delete</button><button class="link" type="button" data-conf="reel-clear-no">Cancel</button></span>`
           : `<button class="link" type="button" data-conf="reel-clear">Delete all</button>`}<button class="link" type="button" data-conf="reel-close">Close</button></div>`;
 }
@@ -8363,6 +8366,119 @@ function downloadConfClip(){
   a.href = URL.createObjectURL(c.blob); a.download = `confession-${String(c.name).replace(/[^\w-]+/g, "_")}-night${c.round}.${ext}`;
   document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
 }
+
+// Every confession in one .zip, in the order they were recorded, with a list of who, when and what they were asked.
+let confZipBusy = false;
+async function downloadAllConfClips(){
+  const R = confReel; if (!R || !R.clips.length || confZipBusy) return;
+  confZipBusy = true; toast("Preparing the confessions…");
+  try {
+    const clips = R.clips.slice().sort((a, b) => a.at - b.at), files = [];
+    const rows = [["file", "player", "role", "night", "question", "recorded at"]];
+    clips.forEach((c, i) => {
+      const ext = /mp4/.test(c.mime || "") ? "mp4" : "webm";
+      const name = `${String(i + 1).padStart(3, "0")}-night${c.round}-${String(c.name).replace(/[^\w-]+/g, "_")}.${ext}`;
+      files.push({ name, blob: c.blob });
+      rows.push([name, c.name, c.role === "traitor" ? "Traitor" : "Faithful", c.round, c.prompt || "", new Date(c.at).toLocaleString()]);
+    });
+    files.push({ name: "confessions.csv", blob: new Blob([csvText(rows)], { type: "text/csv" }) });
+    saveBlob(await makeZip(files), `confessions-${dateStamp(clips[0].at)}.zip`);
+  } catch(_){ toast("The confessions couldn't be packed. Try downloading them one at a time."); }
+  confZipBusy = false;
+}
+const dateStamp = t => { const d = new Date(t || Date.now()); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+function csvText(rows){ return rows.map(r => r.map(v => { const x = String(v ?? ""); return /[",\n]/.test(x) ? `"${x.replace(/"/g, '""')}"` : x; }).join(",")).join("\r\n") + "\r\n"; }
+function saveBlob(blob, name){
+  const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name;
+  document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 4000);
+}
+const CRC_T = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++){ let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+async function blobCrc(blob){
+  let c = ~0;
+  for (let o = 0; o < blob.size; o += 4194304){ const b = new Uint8Array(await blob.slice(o, o + 4194304).arrayBuffer()); for (let i = 0; i < b.length; i++) c = CRC_T[(c ^ b[i]) & 255] ^ (c >>> 8); }
+  return (~c) >>> 0;
+}
+// A plain (stored, uncompressed) zip: the videos are already compressed. The clips stay as Blobs, so nothing large is held in memory.
+async function makeZip(files){
+  const enc = new TextEncoder(), parts = [], central = []; let off = 0;
+  for (const f of files){
+    const name = enc.encode(f.name), size = f.blob.size, crc = await blobCrc(f.blob);
+    const h = new DataView(new ArrayBuffer(30));
+    h.setUint32(0, 0x04034b50, true); h.setUint16(4, 20, true); h.setUint16(6, 0x0800, true); h.setUint16(12, 0x21, true);
+    h.setUint32(14, crc, true); h.setUint32(18, size, true); h.setUint32(22, size, true); h.setUint16(26, name.length, true);
+    parts.push(h.buffer, name, f.blob);
+    const c = new DataView(new ArrayBuffer(46));
+    c.setUint32(0, 0x02014b50, true); c.setUint16(4, 20, true); c.setUint16(6, 20, true); c.setUint16(8, 0x0800, true); c.setUint16(14, 0x21, true);
+    c.setUint32(16, crc, true); c.setUint32(20, size, true); c.setUint32(24, size, true); c.setUint16(28, name.length, true); c.setUint32(42, off, true);
+    central.push(c.buffer, name); off += 30 + name.length + size;
+  }
+  const csize = central.reduce((n, b) => n + b.byteLength, 0), e = new DataView(new ArrayBuffer(22));
+  e.setUint32(0, 0x06054b50, true); e.setUint16(8, files.length, true); e.setUint16(10, files.length, true); e.setUint32(12, csize, true); e.setUint32(16, off, true);
+  return new Blob([...parts, ...central, e.buffer], { type: "application/zip" });
+}
+
+/* ---------- Filming: the game timeline ---------- */
+// The host's device logs when each part of the game begins, plus a clap (to line the log up with the camera) and any moments the host marks.
+const filmCued = new Set();
+async function filmCue(key, what){
+  const k = currentGid() + "|" + key; if (filmCued.has(k)) return; filmCued.add(k);
+  if ((statsNow().events || []).some(e => e.type === "cue" && e.key === key)) return;
+  await logEvent({ type: "cue", key, what });
+}
+async function filmWatch(){
+  if (!(role === "host" || isTrial()) || !gameState().started) return;
+  const v = currentVote(); if (v && v.phase === "open") await filmCue(`vote:${v.round}:${v.startedAt || 0}`, v.endgame ? "Endgame vote opened" : v.isRevote ? "Revote opened" : "Banishment vote opened");
+  const sv = svoteState(); if (sv && sv.startedAt) await filmCue(`svote:${sv.startedAt}`, "Shield vote opened");
+  const c = chainState(); if (c && c.phase && c.phase !== "closed") await filmCue(`chain:${c.round || 0}`, "The Safety Chain began");
+  const t = turretState(); if (t && t.round != null && t.phase !== "closed"){ const sp = t.special || (t.mode !== "murder" ? t.mode : ""); await filmCue(`turret:${t.round}:${t.mode || ""}`, `Night ${t.round} began` + (sp ? ` (${sp})` : "")); }
+  const m = murderState(); if (m && m.startedAt) await filmCue(`breakfast:${m.startedAt}`, "Breakfast began");
+  const f = fireState(); if (f && f.phase) await filmCue(`fire:${f.phase}:${f.round || ""}${f.awardsBoard ? ":board" : ""}`, f.awardsBoard ? "Winners and awards board shown" : f.awardMode ? "Awards began" : `Fire Pit: ${f.phase}`);
+  const r = rvoteState(); if (r && r.open) await filmCue(`rvote:${r.game || ""}:${r.round || r.openedAt || ""}`, "Revive vote opened");
+}
+async function filmMark(kind){
+  if (!gameState().started){ toast("Start the game first"); return; }
+  await logEvent({ type: kind === "clap" ? "clap" : "mark" });
+  toast(kind === "clap" ? `Clap logged at ${new Date().toLocaleTimeString()}` : `Moment marked at ${new Date().toLocaleTimeString()}`);
+}
+function timelineRows(){
+  const s = statsNow(), evs = (s.events || []).slice().sort((a, b) => (a.at || 0) - (b.at || 0)), start = +gameState().startedAt || (evs[0] && evs[0].at) || 0;
+  const N = id => id === GHOSTS_ID ? "The Ghosts" : nameOf(id), Ns = ids => (ids || []).map(N).join(", ");
+  const el = t => { const x = Math.max(0, Math.round((t - start) / 1000)); return `${Math.floor(x / 3600)}:${String(Math.floor(x / 60) % 60).padStart(2, "0")}:${String(x % 60).padStart(2, "0")}`; };
+  const desc = e => {
+    if (e.type === "cue") return ["Begins", e.what];
+    if (e.type === "clap") return ["CLAP", "Camera sync clap"];
+    if (e.type === "mark") return ["MARKED", "A moment the host marked"];
+    if (e.type === "vote"){ const o = e.outcome || {}, what = e.endgame ? "Endgame vote" : e.revote ? "Revote" : "Round Table vote";
+      return ["Vote ended", o.type === "banish" ? `${what}: ${N(o.id)} banished (${o.votes} votes)` : o.type === "tie" ? `${what}: tie between ${Ns(o.ids)}` : o.type === "showdown" ? `${what}: showdown, ${Ns(o.ids)}` : o.type === "deadlock" ? `${what}: deadlock` : `${what}: no one banished`]; }
+    if (e.type === "elim") return ["Out", `${N(e.id)} ${e.state}${e.role ? ` (${e.role})` : ""}`];
+    if (e.type === "night"){ const k = e.kind, who = e.id ? N(e.id) : "";
+      return ["Breakfast reveal", k === "murder" ? `${who} was murdered` : k === "recruit" ? `${who} was recruited` : k === "shielded" ? `A shield saved ${who}` : k === "antidote" ? `${N(e.pvictim)} survived the poison` : k === "secretHit" ? `${who} was hit by the Secret Traitor` : "No one was murdered"]; }
+    if (e.type === "revive") return ["Revived", `${N(e.id)} returned${e.role ? ` as a ${e.role}` : ""}`];
+    if (e.type === "appoint") return ["Appointed", N(e.id)];
+    if (e.type === "firepit") return ["Fire Pit", `Fire Pit with ${(e.players || []).length} players`];
+    return [e.type, ""];
+  };
+  const rows = [["clock time", "time since start", "event", "details"]];
+  if (start) rows.push([new Date(start).toLocaleTimeString(), el(start), "Game started", ""]);
+  evs.forEach(e => { const [a, b] = desc(e); rows.push([new Date(e.at || 0).toLocaleTimeString(), el(e.at || 0), a, b]); });
+  return rows;
+}
+function downloadTimeline(){
+  if (!gameState().startedAt && !(statsNow().events || []).length){ toast("There's no game to export yet"); return; }
+  saveBlob(new Blob([csvText(timelineRows())], { type: "text/csv" }), `traitors-timeline-${dateStamp(+gameState().startedAt)}.csv`);
+}
+function filmToolsHtml(){
+  const on = !!gameState().started;
+  return `<h3 style="font-size:1.1rem">Filming</h3>
+    <p class="muted" style="margin:0">Filming the game? Clap once on camera and tap Clap at the same moment, so the timeline lines up with your footage. Tap Mark a moment whenever something worth keeping happens. Download the timeline when the game's over, along with the confessions from the confessional's reel.</p>
+    <div class="acts"><button class="btn small" type="button" data-film="clap" ${on ? "" : "disabled"}>Clap</button><button class="btn small" type="button" data-film="mark" ${on ? "" : "disabled"}>Mark a moment</button><button class="btn small" type="button" data-film="timeline">Download the timeline</button></div>`;
+}
+function renderFilmTools(){ const el = $("filmTools"); if (!el) return; const h = filmToolsHtml(); if (el.dataset.h !== h){ el.dataset.h = h; el.innerHTML = h; } }
+document.addEventListener("click", e => {
+  const b = e.target.closest("[data-film]"); if (!b) return;
+  const a = b.dataset.film;
+  if (a === "timeline") downloadTimeline(); else filmMark(a);
+});
 
 /* the host's switch and status */
 function renderConfSettings(){
