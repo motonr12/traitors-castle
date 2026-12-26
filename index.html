@@ -586,6 +586,8 @@ details.ghost-block > summary:focus-visible{outline:2px solid var(--parchment);o
 .card.breakfast.out,.screen-mode #wall .card.breakfast.out{animation-duration:4.5s}
 .card.breakfast.turned{animation:none}.card.turned .stamp,.card.turned .role-tag{animation:fadein 1.6s ease-in both}.card.turned img{transition:filter 1.6s ease-in}
 @keyframes fadein{from{opacity:0;filter:brightness(.2)}to{opacity:1;filter:none}}
+@keyframes mkout{from{opacity:1}to{opacity:0;filter:brightness(.2)}}
+.card.breakfast.leaving,.screen-mode #wall .card.breakfast.leaving{animation:mkout 1.6s ease-in both}
 @media (prefers-reduced-motion:reduce){.card.breakfast,.screen-mode #wall .card.breakfast{animation:none}}
 .toast{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);background:var(--parchment);color:var(--stone);padding:10px 18px;font-family:var(--font-display);letter-spacing:.1em;z-index:20}
 </style>
@@ -4153,6 +4155,7 @@ try { new ResizeObserver(() => applyScreenLayout()).observe(document.body); } ca
 // the traitors' picks from tpicks/<traitorId>. Faithfuls and the screen read none of it.
 // Breakfast: host/plan holds the hidden order; game/murder only ever holds what has
 // already been revealed, so nobody can peek ahead.
+const MARKED_FIRST_MS = 7000, MARKED_STEP_MS = 5000, MARKED_LAST_MS = 6000;
 const DL_ANNOUNCE_MS = 7000, MARKED_ANNOUNCE_MS = 8000, FIRST_BATCH_MS = 3000, BATCH_MS = 8000, FINAL_MS = 12000, TRIAL_PICK_MS = 1500;
 let hostTurret = null, tpicks = {}, myTurret = null, myPick = null;
 let liveMurder = null, murderPlan = null;
@@ -4990,11 +4993,14 @@ async function startMurder(){
     const got = votedLastRT();
     const noVote = shuffle(field.filter(id => !got.includes(id) && id !== victim)), voted = shuffle(field.filter(id => got.includes(id) && id !== victim));
     if (!victim || got.includes(victim)){
-      const fc = Math.min(voted.length, finalCount);
-      plan.finalSafe = voted.slice(voted.length - fc).concat(shieldSave ? [victim] : []);
-      const nvB = buildBatches(noVote, field.length);
-      plan.batches = nvB.concat(buildBatches(voted.slice(0, voted.length - fc), field.length));
-      plan.markedFrom = nvB.length;
+      // Only the players who received votes (Traitors too) are on the wall. They leave one at a time, safe,
+      // until one is left: the victim. If a shield saved them (or nobody was murdered), the last one is safe after all.
+      const killed = victim && !shielded ? victim : null;
+      const last = victim && got.includes(victim) ? victim : voted[voted.length - 1];
+      const order = shuffle(got.filter(id => id !== last));
+      plan.markedList = got.slice();
+      plan.batches = order.map(id => ({ ids: [id], mk: true }));
+      plan.finalSafe = killed ? [] : last ? [last] : [];
     }
   }
   if (t.mode === "dmurder" && Array.isArray(t.victims)){
@@ -5010,11 +5016,13 @@ async function startMurder(){
     if (plan.shieldVote) plan.shieldVote.saved = !!svWinner && savedL.includes(svWinner);
   }
   const pub = { round, turret: t.round, phase:"reveal", stage: plan.batches.length ? "batches" : "suspense", startedAt: now, double: t.mode === "dmurder", cull: t.mode === "cull",
-    nextAt: now + (plan.batches.length ? FIRST_BATCH_MS : FINAL_MS) * TSPEED(), total: field.length, shown: [], final: null, plain: t.mode === "plain", special: t.special === "haunt" ? null : t.special || null, deathList: plan.deathList ? plan.deathList.length : null, ...(plan.markedFrom != null ? { markedFrom: plan.markedFrom } : {}) };
+    nextAt: now + (plan.batches.length ? FIRST_BATCH_MS : FINAL_MS) * TSPEED(), total: field.length, shown: [], final: null, plain: t.mode === "plain", special: t.special === "haunt" ? null : t.special || null, deathList: plan.deathList ? plan.deathList.length : null, ...(plan.markedList ? { markedList: shuffle(plan.markedList.slice()) } : {}), ...(plan.markedFrom != null ? { markedFrom: plan.markedFrom } : {}) };
   if (plan.deathList) pub.nextAt = now + DL_ANNOUNCE_MS * TSPEED();
   if (plan.poison){ pub.poisonNight = true; setPoisonPub(null).catch(()=>{}); }
   // The Marked: breakfast first announces the rule, then the usual reveal begins.
-  if (t.special === "marked"){ pub.announceUntil = now + MARKED_ANNOUNCE_MS * TSPEED(); pub.nextAt += MARKED_ANNOUNCE_MS * TSPEED(); }
+  if (t.special === "marked"){ pub.announceUntil = now + MARKED_ANNOUNCE_MS * TSPEED(); pub.nextAt += MARKED_ANNOUNCE_MS * TSPEED();
+    // The Marked all fade in after the announcement; the first one leaves once they've settled.
+    if (plan.markedList) pub.nextAt = now + (MARKED_ANNOUNCE_MS + MARKED_FIRST_MS) * TSPEED(); }
   try {
     if (sv) await closeShieldVote();
     if (svWinner) await grantVoteShield(svWinner, round, now, !!(sv && sv.chain));
@@ -5773,7 +5781,8 @@ async function turretAutomation(){
         const shown = m.shown.concat([plan.batches[m.shown.length]]);
         const last = shown.length >= plan.batches.length;
         // The death list waits on the last listed name for the host to reveal the murder.
-        await putMurder({ ...m, shown, stage: last ? (plan.deathList ? "await" : "suspense") : "batches", nextAt: now + (last ? FINAL_MS : BATCH_MS) * TSPEED(), lastAt: now });
+        const gap = plan.markedList ? (last ? MARKED_LAST_MS : MARKED_STEP_MS) : (last ? FINAL_MS : BATCH_MS);
+        await putMurder({ ...m, shown, stage: last ? (plan.deathList ? "await" : "suspense") : "batches", nextAt: now + gap * TSPEED(), lastAt: now });
       } else if (m.stage === "suspense"){
         await putMurder({ ...m, stage:"done", phase:"done", final: { safe: plan.finalSafe, victim: plan.victim || null, victims: plan.victims || (plan.victim ? [plan.victim] : []) }, lastAt: now, ...(plan.special === "haunt" && plan.victim ? { haunt: plan.victim } : {}), ...(plan.poison ? { poisonOut: plan.poison } : {}) });
       }
@@ -5879,6 +5888,8 @@ function renderTurret(force){
           ? `<p style="margin:0">The whole death list is on ${screenOn() ? "the screen" : "everyone's phones"}, all still alive. ${plan ? (plan.victim ? `The victim is <b>${escapeHtml(nameOf(plan.victim))}</b>.` : savedNote || "Nobody on it was murdered.") : ""} Reveal the murder when you're ready.</p>`
         : m.announceUntil && !m.shown.length && m.stage !== "done" && Date.now() < m.announceUntil
           ? `<p style="margin:0">Announcing the Marked: only players who received a vote at the last Round Table could be murdered. The reveal starts next.</p>`
+        : m.markedList && m.stage === "batches"
+          ? `<p style="margin:0">${m.shown.length} of ${m.markedList.length} Marked have left the wall as safe.${plan ? (plan.finalSafe.length ? ` Nobody dies: <b>${escapeHtml(nameOf(plan.finalSafe[0]))}</b> is the last one left${plan.saved ? ", saved by a shield" : ""}.` : plan.victim ? ` The victim is <b>${escapeHtml(nameOf(plan.victim))}</b>.` : "") : ""}</p>`
         : m.deathList && m.stage === "batches"
           ? `<p style="margin:0">${m.shown.length ? `${m.shown.length} of ${m.deathList} names on the death list revealed.` : "Announcing the death list: the Traitors' shortlist is about to be revealed."}</p>`
         : m.stage === "suspense"
@@ -6214,10 +6225,48 @@ function murderWallIds(){
   if (m.final){ safe.push(...m.final.safe); victim = m.final.victim; victims = m.final.victims || (victim ? [victim] : []); fresh = m.final.safe.concat(victims); }
   // Death list: the listed players are on the wall alive until the host reveals the murder.
   const listed = []; m.shown.forEach(b => { if (b.dl) listed.push(...b.ids); });
-  return { safe: safe.filter(id => !victims.includes(id)), victim, victims, fresh, listed };
+  // The Marked: those still on the wall (the ones who have left are safe).
+  const marked = m.markedList ? m.markedList.filter(id => !safe.includes(id) || (m.final && m.final.safe.includes(id))) : null;
+  return { safe: safe.filter(id => !victims.includes(id)), victim, victims, fresh, listed, marked };
+}
+function renderMarkedWall(wall, m){
+  const { marked, victims } = murderWallIds();
+  if (wall.dataset.mround !== String(m.round)){ wall.innerHTML = ""; wall.dataset.mround = String(m.round); }
+  if (m.announceUntil && Date.now() < m.announceUntil) return;
+  const have = new Map([...wall.querySelectorAll(".card")].map(c => [c.dataset.pid, c])), f = TSPEED();
+  // Anyone who has left the wall fades out.
+  have.forEach((c, id) => { if (!marked.includes(id) && !c.classList.contains("leaving")){ c.classList.add("leaving"); c.style.animationDelay = "0s"; if (f !== 1) c.style.animationDuration = (1.6 * f) + "s"; setTimeout(() => c.remove(), 1700 * f); } });
+  let k = 0;
+  marked.forEach(id => {
+    const murdered = victims.includes(id), done = m.stage === "done";
+    const tagText = murdered ? ((revealedRole(id) || "murdered").toUpperCase()) : done ? "SAFE" : "MARKED";
+    if (have.has(id)){
+      const c = have.get(id); if (c.classList.contains("leaving")) return;
+      const t = c.querySelector(".role-tag"); if (t){ t.textContent = tagText; t.className = "role-tag" + (murdered ? " traitor" : " safe"); }
+      if (murdered && !c.classList.contains("out")){
+        c.classList.add("out", "turned"); c.style.animationDelay = "0s";
+        const cv = c.querySelector(".canvas"); if (cv && !cv.querySelector(".stamp")) cv.insertAdjacentHTML("beforeend", '<div class="stamp">MURDERED</div>');
+      } else if (done && !murdered && !c.classList.contains("turned")){ c.classList.add("turned"); c.style.animationDelay = "0s"; }
+      return;
+    }
+    const p = allPlayers().find(x => x.id === id) || { id, name: nameOf(id) };
+    const card = document.createElement("article");
+    card.className = "card breakfast"; card.dataset.pid = id;
+    card.style.animationDelay = (k++ * 0.5 * f) + "s"; if (f !== 1) card.style.animationDuration = (3 * f) + "s";
+    const frame = document.createElement("div"); frame.className = "portrait";
+    const canvas = document.createElement("div"); canvas.className = "canvas";
+    if (p.photo && /^data:image\/jpeg;base64,/.test(p.photo)){ const img = document.createElement("img"); img.src = p.photo; img.alt = "Portrait of " + (p.name || "a player"); canvas.appendChild(img); }
+    else { const sp = document.createElement("span"); sp.className = "initials"; sp.textContent = initials(p.name); canvas.appendChild(sp); }
+    canvas.insertAdjacentHTML("beforeend", '<div class="vignette"></div>');
+    frame.appendChild(canvas);
+    const plaque = document.createElement("div"); plaque.className = "plaque"; plaque.textContent = p.name || "Unnamed";
+    const tag = document.createElement("span"); tag.className = "role-tag safe"; tag.textContent = tagText;
+    card.append(frame, plaque, tag); wall.appendChild(card);
+  });
 }
 function renderMurderWall(wall){
   const m = murderState();
+  if (m.markedList) return renderMarkedWall(wall, m);
   const { safe, victims, listed } = murderWallIds();
   // Keep cards already on the wall so only newly revealed portraits fade in.
   if (wall.dataset.mround !== String(m.round)){ wall.innerHTML = ""; wall.dataset.mround = String(m.round); }
@@ -6266,7 +6315,7 @@ function renderMurderWall(wall){
 // up until the last of those portraits has finished fading in.
 const finalSeenAt = {};
 function finalFadeMs(m){
-  if (m.deathList) return 2200 * TSPEED();
+  if (m.deathList || m.markedList) return 2200 * TSPEED();
   const count = m.final.safe.length + (m.final.victims ? m.final.victims.length : m.final.victim ? 1 : 0);
   return ((count - 1) * 800 + (m.final.victim ? 4500 : 1600 + 4500)) * TSPEED() + 300;
 }
@@ -6292,14 +6341,18 @@ function breakfastBanner(){
     : m && m.haunt && hauntAnnounced(m) ? `<div class="lead"><span class="kicker">Breakfast · A haunting</span><span class="big">${escapeHtml(nameOf(m.haunt))} will haunt the next banishment</span><span class="muted">Their ghost returns to cast a vote at the next Round Table.</span></div>`
     : m && m.special === "marked" ? (m.announceUntil && Date.now() < m.announceUntil && !m.shown.length && !m.final
       ? `<div class="lead"><span class="kicker">Breakfast · The Marked</span><span class="big">Only the Marked could be murdered</span><span class="muted">Last night the Traitors could only murder a player who received a vote at the last Round Table.</span></div>`
-      : m.markedFrom != null && m.shown.length && m.shown.length <= m.markedFrom && m.stage === "batches"
-      ? `<div class="lead"><span class="kicker">Breakfast · The Marked</span><span class="big">No votes, no danger</span><span class="muted">${m.shown.length < m.markedFrom ? "These players received no votes at the last Round Table, so they were safe." : "Everyone who received no votes is safe. Now, the Marked…"}</span></div>`
+      : m.markedList && (m.stage !== "done" || !finalFadeDone(m)) ? markedBanner(m)
       : h0.replace('<span class="kicker">Breakfast</span>', '<span class="kicker">Breakfast · The Marked</span>')) : h0;
   if (!m || !m.plain) return h;
   return h.replace('<span class="kicker">Breakfast</span>', '<span class="kicker">Breakfast · A murder in plain sight</span>')
     .replace("was murdered in the night", "was murdered in plain sight")
     .replace("No one was murdered last night.", "The murder in plain sight failed.")
     .replace("Who made it through the night?", "There was a murder in plain sight. Who made it through?");
+}
+function markedBanner(m){
+  const K = '<span class="kicker">Breakfast · The Marked</span>', n = (murderWallIds().marked || []).length, total = m.markedList.length;
+  if (n > 1) return `<div class="lead">${K}<span class="big">${n === total ? `${total} players received votes` : `${n} of the Marked remain`}</span><span class="muted">${n === total ? "Everyone who received a vote at the last Round Table. One by one, the survivors will leave." : "One of them did not survive the night."}</span></div>`;
+  return `<div class="lead">${K}<span class="big">One of the Marked remains</span><span class="muted">Did they survive the night?</span></div>`;
 }
 function poisonBreakfast(m, h0){
   const K = '<span class="kicker">Breakfast · The poison</span>', o = m.poisonOut;
@@ -6339,6 +6392,8 @@ function baseBanner(){
 setInterval(() => {
   turretAutomation();
   if ((isScreenView() || noScreen()) && murderActive()) renderGameBar();
+  // The Marked fade in on the wall once their announcement ends.
+  if ((isScreenView() || noScreen()) && murderActive() && murderState().markedList){ const w = $("wall"); if (w && w.dataset.mround) renderMurderWall(w); }
   if (isPlayerView() && murderActive()) renderTurret(false);
   const t = turretState();
   if (isHostView() && t && t.mode === "plain" && t.phase === "task") renderTurret(false);
