@@ -479,6 +479,7 @@ body.shake #immunityOverlay .betrayal-card{animation:betrayal-shake .8s cubic-be
 .award .fire-row .fire-player{animation:fadein 2s ease-in .8s both}
 .final-board{display:flex;flex-direction:column;align-items:center;gap:clamp(10px,2.2vh,26px);width:100%;animation:fadein 1.4s ease-in both}
 .final-board{position:relative}
+.board-pot .pot-kicker{white-space:nowrap}
 .board-pot{position:absolute;top:0;right:0;width:max-content;text-align:right;align-items:flex-end;z-index:1}
 @media (max-width:700px){.board-pot{position:static;align-self:center;text-align:center;align-items:center}}
 .board-winners{display:flex;flex-direction:column;align-items:center;gap:clamp(8px,1.6vh,16px)}
@@ -6809,7 +6810,18 @@ function renderFire(force){
   }
   stage.innerHTML = html;
   stage.querySelectorAll(".fire-player .plaque").forEach(el => { el.style.whiteSpace = "nowrap"; });
+  fitFinalBoard(); setTimeout(fitFinalBoard, 400);
 }
+// The winners and awards board shrinks to fit the screen, however many awards there are.
+function fitFinalBoard(){
+  const st = $("fireStage"), b = st && st.querySelector(".final-board"); if (!b || st.hidden) return;
+  b.style.zoom = 1;
+  const cs = getComputedStyle(st), pad = parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom) + parseFloat(cs.borderTopWidth) + parseFloat(cs.borderBottomWidth);
+  const top = Math.max(0, st.getBoundingClientRect().top + scrollY);
+  const avail = Math.min(st.clientHeight || Infinity, innerHeight - top - 12) - pad, natural = b.scrollHeight;
+  if (natural > avail && avail > 0) b.style.zoom = Math.max(0.45, avail / natural).toFixed(3);
+}
+addEventListener("resize", fitFinalBoard);
 $("fireStage").addEventListener("click", e => {
   const aw = e.target.closest("[data-award]");
   if (aw){ revealAward(parseInt(aw.dataset.award, 10)); return; }
