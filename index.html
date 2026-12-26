@@ -5064,7 +5064,8 @@ function pheldClosed(tv){
   if (store.get("pheld-closed|" + tv.round)) return true;
   const v = currentVote(); return !!v && (v.startedAt || 0) > (tv.sealedAt || tv.round || 0);
 }
-function savedNoticeOpen(){ const pv = myPowerView(); return !!(pv && pv.savedRound && !allStatus()[myId()] && !store.get(savedNoticeKey(pv.savedRound))); }
+function savedNoticeOpen(){ return false; }
+function savedNoticeOpenOld(){ const pv = myPowerView(); return !!(pv && pv.savedRound && !allStatus()[myId()] && !store.get(savedNoticeKey(pv.savedRound))); }
 async function putMurder(m){
   if (isTrial()){ trialGame.murder = m; saveTrial(); renderWall(); return; }
   await db.doc("game/murder").set(m);
@@ -5989,7 +5990,8 @@ function renderTurret(force){
       ? `<span class="kicker">Your offer</span><h3>${who} accepted</h3><p style="margin:0">They join the Traitors at the end of breakfast. Keep a straight face.</p><div class="acts"><button class="btn" type="button" data-turret="offer-news-ok">Close</button></div>`
       : `<span class="kicker">Your offer</span><h3>${who} turned you down</h3><p style="margin:0">They stay Faithful, and nobody was murdered tonight. Keep a straight face.</p><div class="acts"><button class="btn" type="button" data-turret="offer-news-ok">Close</button></div>`;
   } else if (player && gameState().started && murderActive()){
-    const savedMe = (() => { const p = myPowerView(); return !!(p && p.savedRound === m.round); })();
+    // A shield save is never announced, not even to the player it saved: their phone looks like everyone else's.
+    const savedMe = false;
     const recruitedMe = ownRecruited() === m.round;
     const arrived = m.stage === "done" && finalFadeDone(m);
     key = ["pm", m.round, m.stage, arrived, savedMe, recruitedMe].join("|");
