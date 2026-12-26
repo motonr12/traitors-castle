@@ -7818,7 +7818,7 @@ async function submitNight(){
    Everyone visits every night, for at least 30 seconds, so nobody can tell who the Traitors are.
    - settings/confessional { on, order: "free" | "called", record }   the host's switch
    - game/conf { open, round, game, order }   tonight's confessional, readable by everyone
-   - pins/{id} { hash, round, game }   each player's PIN for tonight (only they and the host can read it)
+   - pins/{id} { hash, game }   each player's PIN, chosen once and kept all game (only they and the host can read it)
    - unlock/{device} { player, hash, round, game, at }   the confessional's current visitor; the database checks the PIN
    - cvisits/{id} { round, game, done, at }   who has been in tonight
    - tnotes/{id} { round, game, text, at }   a Traitor's note for the others (the host passes it on in their Turret view)
@@ -7837,9 +7837,10 @@ const cvisitsMap = () => (isTrial() ? trialGame.cvisits : liveCvisits) || {};
 const visitedTonight = id => { const p = confPub(), v = cvisitsMap()[id]; return !!(p && v && v.done && v.round === p.round && v.game === p.game); };
 const phonesHideNight = () => !!confTonight() && !isConfDevice();
 const myPinView = () => isTrial() ? ((trialGame.pins || {})[TRIAL_ME] || null) : myPin;
-const pinSetTonight = () => { const p = confTonight(), v = myPinView(); return !!(p && v && v.round === p.round && v.game === p.game); };
-async function pinHash(id, round, pin){
-  const d = new TextEncoder().encode(id + "|" + round + "|" + pin);
+// A player chooses their PIN once (at the first confessional night) and keeps it for the whole game, unless they change it.
+const pinSetTonight = () => { const p = confTonight(), v = myPinView(); return !!(p && v && v.game === p.game); };
+async function pinHash(id, game, pin){
+  const d = new TextEncoder().encode(id + "|" + game + "|" + pin);
   const h = await crypto.subtle.digest("SHA-256", d);
   return [...new Uint8Array(h)].map(b => b.toString(16).padStart(2, "0")).join("");
 }
@@ -7928,16 +7929,17 @@ function renderConfStage(){
     const queue = (p.order || []).filter(id => !visitedTonight(id)), pos = queue.indexOf(me);
     const editing = stage.dataset.pinEdit === "1";
     // While the PIN form is up, nothing else redraws it (that would wipe what's been typed).
-    key = !visited && (!pinSetTonight() || editing) ? ["cpform", p.round, editing].join("|") : ["cp", p.round, visited, called, pos].join("|");
-    if (visited) html = `<span class="kicker">The confessional</span><h3>You've been to the confessional tonight</h3><p class="muted" style="margin:0">Keep a straight face until breakfast.</p>`;
-    else if (!pinSetTonight() || editing) html = `<span class="kicker">The confessional · Night ${p.round}</span><h3>Choose tonight's PIN</h3>
-      <p style="margin:0">Pick a 4-digit PIN. You'll enter it in the confessional to unlock it. Don't let anyone see.</p>
-      <form id="confPinForm" class="conf-pin-form" autocomplete="off"><div class="field"><label for="confPin1">PIN</label><input id="confPin1" type="password" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" required></div>
+    key = (!visited && !pinSetTonight()) || editing ? ["cpform", p.round, editing].join("|") : ["cp", p.round, visited, called, pos].join("|");
+    if (visited && !editing) html = `<span class="kicker">The confessional</span><h3>You've been to the confessional tonight</h3><p class="muted" style="margin:0">Keep a straight face until breakfast.</p>
+      <div class="acts"><button class="link" type="button" data-conf="pin-edit">Change my PIN</button></div>`;
+    else if (!pinSetTonight() || editing) html = `<span class="kicker">The confessional · Night ${p.round}</span><h3>${editing ? "Change your PIN" : "Choose your confessional PIN"}</h3>
+      <p style="margin:0">Pick a 4-digit PIN. You'll enter it in the confessional to unlock it, every night for the rest of the game. Don't let anyone see.</p>
+      <form id="confPinForm" class="conf-pin-form" autocomplete="off"><div class="field"><label for="confPin1">${editing ? "New PIN" : "PIN"}</label><input id="confPin1" type="password" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" required></div>
         <div class="field"><label for="confPin2">Again</label><input id="confPin2" type="password" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" required></div>
         <div class="acts"><button class="btn solid" type="submit">Save PIN</button>${editing ? `<button class="link" type="button" data-conf="pin-cancel">Cancel</button>` : ""}</div></form>
       <p class="error" id="confPinErr" role="alert"></p>`;
     else html = `<span class="kicker">The confessional · Night ${p.round}</span><h3>${called ? (pos === 0 ? "You're next in the confessional" : pos === 1 ? "You're up after the next person" : "Wait to be called") : "Visit the confessional when it's free"}</h3>
-      <p style="margin:0">${called && pos > 1 ? `${pos} ${pos === 1 ? "person is" : "people are"} ahead of you. ` : ""}Tap your portrait there and enter your PIN. Tonight's choices are made in the confessional, not on your phone.</p>
+      <p style="margin:0">${called && pos > 1 ? `${pos} ${pos === 1 ? "person is" : "people are"} ahead of you. ` : ""}Tap your portrait there and enter your PIN (the same one all game). Tonight's choices are made in the confessional, not on your phone.</p>
       <div class="acts"><button class="link" type="button" data-conf="pin-edit">Change my PIN</button></div>`;
   }
   if (!html){ if (!stage.hidden){ stage.hidden = true; confKey = ""; } return; }
@@ -7950,11 +7952,11 @@ async function saveConfPin(){
   if (!/^\d{4}$/.test(a)){ err.textContent = "Enter 4 digits."; return; }
   if (a !== b){ err.textContent = "The two PINs don't match."; return; }
   if (!p) return;
-  const hash = await pinHash(myId(), p.round, a), v = { hash, round: p.round, game: p.game, at: Date.now() };
+  const hash = await pinHash(myId(), p.game, a), v = { hash, game: p.game, at: Date.now() };
   try {
     if (isTrial()){ trialGame.pins = { ...(trialGame.pins || {}), [TRIAL_ME]: v }; saveTrial(); }
     else { await db.doc("pins/" + me).set(v); myPin = v; }
-    $("confStage").dataset.pinEdit = ""; confKey = ""; toast("PIN saved"); renderWall();
+    $("confStage").dataset.pinEdit = ""; confKey = ""; toast("PIN saved for the rest of the game"); renderWall();
   } catch(_){ err.textContent = "That didn't save. Try again."; }
 }
 
@@ -8019,16 +8021,16 @@ function renderConfDevice(stage){
 }
 async function confUnlock(){
   const p = confTonight(), id = confPinFor; if (!p || !id || confPinDigits.length !== 4) return;
-  const hash = await pinHash(id, p.round, confPinDigits);
+  const hash = await pinHash(id, p.game, confPinDigits);
   confPinMsg = "";
   if (isTrial()){
     const pin = (trialGame.pins || {})[id];
-    if (!pin || pin.round !== p.round || pin.game !== p.game){ confPinMsg = "Set tonight's PIN on your phone first (player view)."; confPinDigits = ""; renderWall(); return; }
+    if (!pin || pin.game !== p.game){ confPinMsg = "Choose your PIN on your phone first (player view)."; confPinDigits = ""; renderWall(); return; }
     if (pin.hash !== hash){ confPinMsg = "That PIN isn't right."; confPinDigits = ""; renderWall(); return; }
     trialGame.confUnlock = { player: id, at: Date.now() }; saveTrial();
   } else {
     try { await db.doc("unlock/" + me).set({ player: id, hash, round: p.round, game: p.game, at: Date.now() }); }
-    catch(_){ confPinMsg = "That PIN isn't right, or it hasn't been set yet."; confPinDigits = ""; renderWall(); return; }
+    catch(_){ confPinMsg = "That PIN isn't right, or it hasn't been chosen yet."; confPinDigits = ""; renderWall(); return; }
     confSubscribe(id);
   }
   confVisit = { player: id, start: Date.now(), round: p.round, game: p.game, recDone: false };

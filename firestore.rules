@@ -76,7 +76,7 @@ service cloud.firestore {
     match /fpicks/{id} { allow read: if isHost() || self(id); allow write: if isHost() || (self(id) && isPlayer()); }
     match /cpicks/{id} { allow read: if isHost() || self(id); allow write: if isHost() || (self(id) && isPlayer()); }
     match /svotes/{id} { allow read: if isHost() || self(id) || confFor(id); allow write: if isHost() || (self(id) && isPlayer()) || confFor(id); }
-    // The confessional. A player's PIN for tonight: only they (and the host) can see it.
+    // The confessional. A player's PIN, kept for the whole game: only they (and the host) can see it.
     match /pins/{id}   { allow read: if isHost() || self(id); allow write: if isHost() || (self(id) && isPlayer()); }
     // Unlocking the confessional: the database checks the PIN against the player's own.
     match /unlock/{dev} {
