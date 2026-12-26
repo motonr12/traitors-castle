@@ -13,6 +13,10 @@ service cloud.firestore {
     function isRecordsHost() { return signedIn() && exists(memberDoc()) && get(memberDoc()).data.kind == "recordsHost"; }
     function codes() { return get(/databases/$(database)/documents/private/codes).data; }
     function self(id) { return signedIn() && me() == id; }
+    // The confessional device, while a player has unlocked it with tonight's PIN, may act for that player alone.
+    function isConf() { return signedIn() && exists(memberDoc()) && get(memberDoc()).data.kind == "confessional"; }
+    function unlockDoc() { return /databases/$(database)/documents/unlock/$(me()); }
+    function confFor(id) { return isConf() && exists(unlockDoc()) && get(unlockDoc()).data.player == id; }
 
     // First-time setup: whoever opens the site first chooses the codes and becomes the host.
     match /meta/setup {
@@ -45,7 +49,8 @@ service cloud.firestore {
           (request.resource.data.kind == "screen" && request.resource.data.code == codes().screen) ||
           (request.resource.data.kind == "trial"  && request.resource.data.code == codes().trial) ||
           (request.resource.data.kind == "records" && codes().get("records", "") != "" && request.resource.data.code == codes().records) ||
-          (request.resource.data.kind == "recordsHost" && codes().get("recordsHost", "") != "" && request.resource.data.code == codes().recordsHost)
+          (request.resource.data.kind == "recordsHost" && codes().get("recordsHost", "") != "" && request.resource.data.code == codes().recordsHost) ||
+          (request.resource.data.kind == "confessional" && codes().get("confessional", "") != "" && request.resource.data.code == codes().confessional)
         );
     }
 
@@ -61,16 +66,28 @@ service cloud.firestore {
     }
 
     // Secrets each player sees only for themselves; only hosts write them.
-    match /roles/{id}  { allow read: if isHost() || self(id); allow write: if isHost(); }
-    match /turret/{id} { allow read: if isHost() || self(id); allow write: if isHost(); }
-    match /powers/{id} { allow read: if isHost() || self(id); allow write: if isHost(); }
+    match /roles/{id}  { allow read: if isHost() || self(id) || confFor(id); allow write: if isHost(); }
+    match /turret/{id} { allow read: if isHost() || self(id) || confFor(id); allow write: if isHost(); }
+    match /powers/{id} { allow read: if isHost() || self(id) || confFor(id); allow write: if isHost(); }
 
     // Private choices each player sends to the host: votes, Turret picks, Fire Pit and Safety Chain picks.
     match /votes/{id}  { allow read: if isHost() || self(id); allow write: if isHost() || (self(id) && isPlayer()); }
-    match /tpicks/{id} { allow read: if isHost() || self(id); allow write: if isHost() || (self(id) && isPlayer()); }
+    match /tpicks/{id} { allow read: if isHost() || self(id) || confFor(id); allow write: if isHost() || (self(id) && isPlayer()) || confFor(id); }
     match /fpicks/{id} { allow read: if isHost() || self(id); allow write: if isHost() || (self(id) && isPlayer()); }
     match /cpicks/{id} { allow read: if isHost() || self(id); allow write: if isHost() || (self(id) && isPlayer()); }
-    match /svotes/{id} { allow read: if isHost() || self(id); allow write: if isHost() || (self(id) && isPlayer()); }
+    match /svotes/{id} { allow read: if isHost() || self(id) || confFor(id); allow write: if isHost() || (self(id) && isPlayer()) || confFor(id); }
+    // The confessional. A player's PIN for tonight: only they (and the host) can see it.
+    match /pins/{id}   { allow read: if isHost() || self(id); allow write: if isHost() || (self(id) && isPlayer()); }
+    // Unlocking the confessional: the database checks the PIN against the player's own.
+    match /unlock/{dev} {
+      allow read: if isHost() || self(dev);
+      allow create, update: if self(dev) && isConf()
+        && exists(/databases/$(database)/documents/pins/$(request.resource.data.player))
+        && request.resource.data.hash == get(/databases/$(database)/documents/pins/$(request.resource.data.player)).data.hash;
+      allow delete: if isHost() || self(dev);
+    }
+    match /cvisits/{id} { allow read: if isMember(); allow write: if isHost() || confFor(id); }
+    match /tnotes/{id}  { allow read: if isHost() || self(id) || confFor(id); allow write: if isHost() || confFor(id); }
     match /ghost/{id}  { allow read: if isHost() || self(id); allow write: if isHost() || (self(id) && isPlayer()); }
 
     // The records: everyone in the castle can read career profiles and saved games;

@@ -376,6 +376,16 @@ body.shake #svShieldOverlay .betrayal-card{animation:betrayal-shake .8s cubic-be
 .night-stage .choices.list1{grid-template-columns:1fr}
 .night-stage .grp{font-family:var(--font-display);letter-spacing:.14em;font-size:.78rem;color:var(--brass);margin:6px 0 -4px;text-align:left}
 .night-stage .choice.ghost{opacity:.45}
+.conf-stage .conf-strip{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;width:100%}
+.conf-stage .conf-who{display:flex;flex-direction:column;align-items:center;gap:8px}.conf-stage .conf-who img,.conf-stage .conf-who .ph{width:72px;height:96px;object-fit:cover}
+.conf-stage .conf-dots{display:flex;gap:12px;justify-content:center}.conf-stage .conf-dots i{width:16px;height:16px;border-radius:50%;border:1px solid var(--brass)}.conf-stage .conf-dots i.on{background:var(--brass)}
+.conf-stage .conf-pad{display:grid;grid-template-columns:repeat(3,minmax(0,88px));gap:10px;justify-content:center}.conf-stage .conf-pad .btn{min-height:60px;font-size:1.3rem;padding:0}
+.conf-stage .conf-wall .choice[disabled]{opacity:.45;cursor:default}
+.conf-stage .conf-notes,.conf-stage .conf-rec{border:1px dashed var(--brass-dim);padding:14px;display:flex;flex-direction:column;gap:8px;text-align:left;width:100%;box-sizing:border-box}
+.conf-stage .conf-note-form{display:flex;gap:8px;flex-wrap:wrap}.conf-stage .conf-note-form input{flex:1 1 200px;min-width:0;background:var(--stone);border:1px solid var(--brass-dim);color:var(--parchment);padding:10px 12px;font:inherit}
+.conf-stage video{width:100%;max-width:420px;align-self:center;background:#000}
+.conf-stage .conf-pin-form{display:flex;gap:12px;flex-wrap:wrap;justify-content:center;align-items:flex-end}.conf-stage .conf-pin-form input{width:8ch;letter-spacing:.3em;text-align:center}
+.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 .night-stage .choice[data-nope]{cursor:default}
 #myRecordOverlay{position:fixed;inset:0;z-index:58;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(5,7,6,.9)}
 #myRecordOverlay[hidden]{display:none}
@@ -714,6 +724,7 @@ details.ghost-block > summary:focus-visible{outline:2px solid var(--parchment);o
           <button class="btn small" type="button" id="viewHost" aria-pressed="true">Host view</button>
           <button class="btn small" type="button" id="viewPlayer" aria-pressed="false">Player view</button>
           <button class="btn small" type="button" id="viewScreen" aria-pressed="false">Community screen</button>
+          <button class="btn small" type="button" id="viewConf" aria-pressed="false">Confessional</button>
         </div>
       </div>
       <form id="trialAddForm" class="trial-add" autocomplete="off">
@@ -737,6 +748,7 @@ details.ghost-block > summary:focus-visible{outline:2px solid var(--parchment);o
     <section id="chainStage" class="stage chain-stage" hidden aria-live="polite"></section>
     <section id="ghostStage" class="stage ghost-stage" hidden></section>
     <section id="chartStage" class="stage chart-stage" hidden></section>
+    <section id="confStage" class="stage conf-stage" hidden aria-live="polite"></section>
     <section id="turretStage" class="stage turret-stage" hidden aria-live="polite"></section>
     <section id="nightStage" class="stage night-stage" hidden aria-live="polite"></section>
     <section id="svoteStage" class="stage svote-stage" hidden aria-live="polite"></section>
@@ -784,8 +796,10 @@ details.ghost-block > summary:focus-visible{outline:2px solid var(--parchment);o
         <div class="field"><label for="screenCode">Community screen code</label><input id="screenCode" maxlength="24" required spellcheck="false"></div>
         <div class="field"><label for="recordsCode">Records code</label><input id="recordsCode" maxlength="24" spellcheck="false" placeholder="Anyone can see every profile"></div>
         <div class="field"><label for="recordsHostCode">Records-host code</label><input id="recordsHostCode" maxlength="24" spellcheck="false" placeholder="Rename, merge, delete profiles"></div>
+        <div class="field"><label for="confCode">Confessional code</label><input id="confCode" maxlength="24" spellcheck="false" placeholder="For the confessional iPad or laptop"></div>
         <div style="display:flex;align-items:flex-end"><button class="btn" type="submit">Save codes</button></div>
       </form>
+      <div id="confSettings" class="conf-settings" style="display:flex;flex-direction:column;gap:12px;border-top:1px solid var(--brass-dim);padding-top:18px"></div>
       <form id="upcomingForm" class="upcoming-form" autocomplete="off" style="display:flex;flex-direction:column;gap:14px;border-top:1px solid var(--brass-dim);padding-top:18px">
         <h3 style="font-size:1.1rem">Upcoming game</h3>
         <p class="muted" style="margin:0">Set the date of the big game and an "Upcoming game" button appears on the castle's front page. It opens a teaser page with a countdown and your cryptic missives. Each missive stays sealed until its date, and the database won't hand it to anyone before then.</p>
@@ -815,8 +829,8 @@ details.ghost-block > summary:focus-visible{outline:2px solid var(--parchment);o
 <div id="toast" class="toast" hidden></div>
 
 <script>
-const DEFAULT_CODES = { host: "", player: "", trial: "", screen: "", records: "", recordsHost: "" };
-const readCodes = d => ({ host: d.host || DEFAULT_CODES.host, player: d.player || DEFAULT_CODES.player, trial: d.trial || DEFAULT_CODES.trial, screen: d.screen || DEFAULT_CODES.screen, records: d.records || "", recordsHost: d.recordsHost || "" });
+const DEFAULT_CODES = { host: "", player: "", trial: "", screen: "", records: "", recordsHost: "", confessional: "" };
+const readCodes = d => ({ host: d.host || DEFAULT_CODES.host, player: d.player || DEFAULT_CODES.player, trial: d.trial || DEFAULT_CODES.trial, screen: d.screen || DEFAULT_CODES.screen, records: d.records || "", recordsHost: d.recordsHost || "", confessional: d.confessional || "" });
 const $ = id => document.getElementById(id);
 const store = {
   get(k){ try { return localStorage.getItem(k); } catch(e){ return null; } },
@@ -1760,13 +1774,14 @@ async function boot(){
     memberKind = mem.exists ? mem.data().kind : null;
   } catch(e){ console.error("Database read failed", e); gateUnavailable("db", (e && e.code) || (e && e.message) || ""); return; }
   if (needsSetup){ showSetup(); return; }
-  const allowed = { host: isOwner, player: memberKind === "player", screen: memberKind === "screen" || isOwner, trial: true, records: memberKind === "records", recordsHost: memberKind === "recordsHost" };
+  const allowed = { host: isOwner, player: memberKind === "player", screen: memberKind === "screen" || isOwner, trial: true, records: memberKind === "records", recordsHost: memberKind === "recordsHost", confessional: memberKind === "confessional" };
   if (role && role !== "trial" && !allowed[role]){ role = null; store.del("traitors.role"); }
   if (isOwner || (memberKind && memberKind !== "records" && memberKind !== "recordsHost")) startSubs();
   if (role === "records" || role === "recordsHost") enterRecords();
   else if (role === "host") enterHost();
   else if (role === "player") routePlayer();
   else if (role === "screen") enterScreen();
+  else if (role === "confessional") enterConfessional();
 }
 let connecting = false;
 function showConnecting(on){
@@ -1837,6 +1852,9 @@ function startSubs(){
   db.doc("game/rvote").onSnapshot(s => { liveRvote = s.exists ? s.data() : null; renderReviveVote(true); renderPowers(true); }, ()=>{});
   db.doc("game/profiles").onSnapshot(s => { liveProfileSummary = s.exists ? s.data() : null; renderMyRecord(); }, ()=>{});
   db.doc("settings/screen").onSnapshot(s => { screenSetting = s.exists ? s.data() : null; renderWall(); }, ()=>{});
+  db.doc("settings/confessional").onSnapshot(s => { liveConfSetting = s.exists ? s.data() : null; renderConfSettings(); renderWall(); }, ()=>{});
+  db.doc("game/conf").onSnapshot(s => { liveConfPub = s.exists ? s.data() : null; renderWall(); }, ()=>{});
+  db.collection("cvisits").onSnapshot(s => { liveCvisits = {}; s.docs.forEach(d => { if (d.exists) liveCvisits[d.id] = d.data(); }); renderWall(); }, ()=>{});
   db.doc("settings/party").onSnapshot(s => { partySetting = s.exists ? s.data() : null; renderWall(); }, ()=>{});
   db.doc("settings/blind").onSnapshot(s => { blindSetting = s.exists ? s.data() : null; renderWall(); }, ()=>{});
   db.doc("settings/secretT").onSnapshot(s => { secretSetting = s.exists ? s.data() : null; renderWall(); }, ()=>{});
@@ -1853,7 +1871,7 @@ function startSubs(){
   if (isOwner){
     db.doc("private/codes").onSnapshot(s => {
       if (s.exists) codes = readCodes(s.data());
-      if (role === "host"){ $("hostCode").value ||= codes.host; $("playerCode").value ||= codes.player; $("trialCode").value ||= codes.trial; $("screenCode").value ||= codes.screen; $("recordsCode").value ||= codes.records; $("recordsHostCode").value ||= codes.recordsHost; }
+      if (role === "host"){ $("confCode").value ||= codes.confessional || ""; renderConfSettings(); $("hostCode").value ||= codes.host; $("playerCode").value ||= codes.player; $("trialCode").value ||= codes.trial; $("screenCode").value ||= codes.screen; $("recordsCode").value ||= codes.records; $("recordsHostCode").value ||= codes.recordsHost; }
     }, ()=>{});
   }
   db.collection("players").onSnapshot(s => {
@@ -1891,6 +1909,8 @@ function startSubs(){
     db.collection("powers").onSnapshot(s => { hostPowers = {}; s.docs.forEach(d => { if (d.exists) hostPowers[d.id] = d.data(); }); renderWall(); }, ()=>{});
     db.collection("tpicks").onSnapshot(s => { tpicks = {}; s.docs.forEach(d => { if (d.exists) tpicks[d.id] = d.data(); }); renderTurret(true); }, ()=>{});
     db.collection("svotes").onSnapshot(s => { svotes = {}; s.docs.forEach(d => { if (d.exists) svotes[d.id] = d.data(); }); renderShieldVote(true); }, ()=>{});
+    db.collection("unlock").onSnapshot(s => { hostUnlocks = {}; s.docs.forEach(d => { if (d.exists) hostUnlocks[d.id] = d.data(); }); }, ()=>{});
+    db.collection("tnotes").onSnapshot(s => { hostTnotes = {}; s.docs.forEach(d => { if (d.exists) hostTnotes[d.id] = d.data(); }); }, ()=>{});
   }
   if (me){
     db.doc("turret/"+me).onSnapshot(s => { myTurret = s.exists ? s.data() : null; renderTurret(true); renderNight(true); }, ()=>{});
@@ -1900,6 +1920,7 @@ function startSubs(){
     db.doc("powers/"+me).onSnapshot(s => { myPower = s.exists ? s.data() : null; renderWall(); }, ()=>{});
     db.doc("tpicks/"+me).onSnapshot(s => { myPick = s.exists ? s.data() : null; renderTurret(true); renderNight(true); }, ()=>{});
     db.doc("svotes/"+me).onSnapshot(s => { mySvote = s.exists ? s.data() : null; renderShieldVote(true); renderNight(true); }, ()=>{});
+    if (role !== "confessional") db.doc("pins/"+me).onSnapshot(s => { myPin = s.exists ? s.data() : null; renderWall(); }, ()=>{});
   }
   if (isOwner){
     db.collection("votes").onSnapshot(s => {
@@ -2138,6 +2159,7 @@ async function endGame(){
 function renderBackToHost(){ $("backToHost").hidden = !hostAsPlayer(); }
 $("backToHost").addEventListener("click", () => { hostPlayView = false; stageKey = ""; renderWall(); window.scrollTo(0, 0); });
 function renderGameBar(){
+  if (isConfDevice() && !confVisit){ $("gameBar").hidden = true; return; }
   renderBackToHost();
   renderGroupsPanel();
   { const mine = isPlayerView() ? allPlayers().find(p => p.id === myId()) : null;
@@ -2273,6 +2295,8 @@ $("gateForm").addEventListener("submit", async e => {
       memberKind = "player"; startSubs(); role = "player"; store.set("traitors.role","player"); routePlayer();
     } else if (await tryWrite("members/"+me, { kind: "screen", code: c, at: Date.now() })){
       memberKind = "screen"; startSubs(); role = "screen"; store.set("traitors.role","screen"); enterScreen();
+    } else if (await tryWrite("members/"+me, { kind: "confessional", code: c, at: Date.now() })){
+      memberKind = "confessional"; startSubs(); role = "confessional"; store.set("traitors.role","confessional"); enterConfessional();
     } else if (await tryWrite("members/"+me, { kind: "trial", code: c, at: Date.now() })){
       memberKind = memberKind || "trial"; role = "trial"; store.set("traitors.role","trial"); enterTrial();
     } else if (await tryWrite("members/"+me, { kind: "records", code: c, at: Date.now() })){
@@ -2296,6 +2320,16 @@ function enterScreen(){
   $("wallSub").textContent = "Look closely. Some of these faces are lying to you.";
   show("wallView"); renderWall();
 }
+// The confessional device: players unlock it one at a time with their PIN (see "the confessional").
+function enterConfessional(){
+  setScreenMode(false);
+  $("trialPanel").hidden = true;
+  $("hostPanel").hidden = true;
+  $("editMeBtn").hidden = true;
+  $("wallTitle").textContent = "The Confessional";
+  $("wallSub").textContent = "One at a time. Tap your portrait and enter your PIN.";
+  show("wallView"); renderWall();
+}
 function enterHost(){
   setScreenMode(false);
   $("trialPanel").hidden = true;
@@ -2305,7 +2339,7 @@ function enterHost(){
   $("wallTitle").textContent = "The Players";
   $("wallSub").textContent = "You are hosting. Only you can see the controls under each portrait.";
   paintHostThumb();
-  $("hostCode").value = codes.host; $("playerCode").value = codes.player; $("trialCode").value = codes.trial; $("screenCode").value = codes.screen;
+  $("hostCode").value = codes.host; $("playerCode").value = codes.player; $("trialCode").value = codes.trial; $("screenCode").value = codes.screen; $("confCode").value = codes.confessional || "";
   $("recordsCode").value = codes.records || ""; $("recordsHostCode").value = codes.recordsHost || "";
   fillUpcomingForm();
   show("wallView"); renderWall();
@@ -2532,6 +2566,8 @@ function setTrialView(v){
   $("viewHost").setAttribute("aria-pressed", v === "host" ? "true" : "false");
   $("viewPlayer").setAttribute("aria-pressed", v === "player" ? "true" : "false");
   $("viewScreen").setAttribute("aria-pressed", v === "screen" ? "true" : "false");
+  $("viewConf").setAttribute("aria-pressed", v === "confessional" ? "true" : "false");
+  if (v !== "confessional" && confVisit){ confVisit = null; trialGame.confUnlock = null; }
   setScreenMode(v === "screen");
   $("hostPanel").hidden = v !== "host";
   $("codesForm").hidden = true;
@@ -2541,6 +2577,7 @@ function setTrialView(v){
   $("wallSub").textContent = v === "host"
     ? "Trial, host view. These are the controls you'll have on game night."
     : v === "player" ? "Trial, player view. This is what your guests will see."
+    : v === "confessional" ? "Trial, confessional. This is the iPad or laptop in the confessional room."
     : "Trial, community screen. This is what goes up on the wall for the whole room.";
   renderWall();
 }
@@ -2803,6 +2840,7 @@ function addTrialPlayer(name, photo){
 $("viewHost").addEventListener("click", ()=> setTrialView("host"));
 $("viewPlayer").addEventListener("click", ()=> setTrialView("player"));
 $("viewScreen").addEventListener("click", ()=> setTrialView("screen"));
+$("viewConf").addEventListener("click", ()=> setTrialView("confessional"));
 $("trialAddForm").addEventListener("submit", async e => {
   e.preventDefault();
   const name = $("trialName").value.trim().replace(/\s+/g," ") || nextSampleName();
@@ -3058,7 +3096,10 @@ function renderWall(){
   if (!isHostView()) $("announceComposer").hidden = true;
   renderPlainStage();
   renderChain(false);
+  renderConfStage();
+  if (isHostView()) renderConfSettings();
   const wall = $("wall");
+  if (isConfDevice() && !confVisit){ wall.innerHTML = ""; applyScreenLayout(); return; }
   queueMicrotask(renderHostCorner);
   const showsReveals = isScreenView() || (noScreen() && (isPlayerView() || isHostView()));
   if (showsReveals && murderActive()){ delete wall.dataset.chround; renderMurderWall(wall); applyScreenLayout(); return; }
@@ -3276,10 +3317,10 @@ $("codesForm").addEventListener("submit", async e => {
   e.preventDefault();
   const h = norm($("hostCode").value), pl = norm($("playerCode").value), tr = norm($("trialCode").value), sc = norm($("screenCode").value);
   if (!h || !pl || !tr || !sc){ toast("All four codes need a value"); return; }
-  const rc = norm($("recordsCode").value), rh = norm($("recordsHostCode").value);
-  const all = [h,pl,tr,sc,rc,rh].filter(Boolean);
+  const rc = norm($("recordsCode").value), rh = norm($("recordsHostCode").value), cf = norm($("confCode").value);
+  const all = [h,pl,tr,sc,rc,rh,cf].filter(Boolean);
   if (new Set(all).size < all.length){ toast("Each code must be different"); return; }
-  try { await db.doc("private/codes").set({ host:h, player:pl, trial:tr, screen:sc, records: rc, recordsHost: rh, owner: me }); await db.doc("settings/public").set({ player: pl }); codes = { host:h, player:pl, trial:tr, screen:sc, records: rc, recordsHost: rh }; $("hostCode").value=h; $("playerCode").value=pl; $("trialCode").value=tr; $("screenCode").value=sc; $("recordsCode").value=rc; $("recordsHostCode").value=rh; toast("Codes saved"); }
+  try { await db.doc("private/codes").set({ host:h, player:pl, trial:tr, screen:sc, records: rc, recordsHost: rh, confessional: cf, owner: me }); await db.doc("settings/public").set({ player: pl }); codes = { host:h, player:pl, trial:tr, screen:sc, records: rc, recordsHost: rh, confessional: cf }; $("hostCode").value=h; $("playerCode").value=pl; $("trialCode").value=tr; $("screenCode").value=sc; $("recordsCode").value=rc; $("recordsHostCode").value=rh; toast("Codes saved"); }
   catch(_){ toast("Codes didn't save. Try again."); }
 });
 $("resetStatusBtn").addEventListener("click", ()=> { $("resetConfirm").hidden = false; });
@@ -3333,7 +3374,7 @@ let hostPlayView = false;
 const hostPlaying = () => role === "host" && !isTrial() && !!me && players.some(p => p.id === me);
 const hostAsPlayer = () => hostPlayView && hostPlaying();
 const isHostView = () => (role === "host" && !hostAsPlayer()) || (isTrial() && trialView === "host");
-const isPlayerView = () => role === "player" || (role === "host" && hostAsPlayer()) || (isTrial() && trialView === "player");
+const isPlayerView = () => role === "player" || (role === "host" && hostAsPlayer()) || (isTrial() && trialView === "player") || (isConfDevice() && !!confVisit);
 const isScreenView = () => role === "screen" || (isTrial() && trialView === "screen");
 const currentVote = () => isTrial() ? (trialGame.vote || null) : liveVote;
 const voteBusy = () => { const v = currentVote(); return !!v && (v.phase === "open" || v.phase === "reveal"); };
@@ -4191,7 +4232,9 @@ function secretView(view, t, id){
 function myTurretView(){
   if (isTrial()){
     const t = trialGame.turret;
-    return t && t.traitors.includes(TRIAL_ME) ? secretView({ ...t, special: t.special === "haunt" ? null : t.special || null, progress: turretProgress(t), taken: nominationsOf(t) }, t, TRIAL_ME) : null;
+    if (!(t && t.traitors.includes(TRIAL_ME))) return null;
+    const v = secretView({ ...t, special: t.special === "haunt" ? null : t.special || null, progress: turretProgress(t), taken: nominationsOf(t) }, t, TRIAL_ME);
+    return t.conf ? { ...v, notes: confNotesFor(t, v.traitors, TRIAL_ME) } : v;
   }
   return myTurret;
 }
@@ -4240,23 +4283,28 @@ function withShortlisting(t){
     const regs = t.traitors.filter(id => id !== sec), r = turretRoles(regs, t.candidates, t.mode);
     if (t.mode === "murder") r.shortlisters = [sec];
     else r.shortlisters = r.shortlisters.filter(id => id !== sec);
+    // The confessional: the Secret Traitor still writes alone; the last of the others in makes the choice.
+    if (confOn()) return { ...t, ...r, secret: sec, conf: true, ns: 0, chooser: null, arrived: t.arrived || [], autoIds: [], phase: "nominate", shortlist: [], attempt: 1, phaseAt: Date.now() };
     return { ...t, ...r, secret: sec, phase: "nominate", shortlist: [], attempt: 1, phaseAt: Date.now() };
   }
   const r = turretRoles(t.traitors, t.candidates, t.mode);
+  // The confessional: the first Traitors in write the shortlist and the last one in chooses (filled in as they arrive).
+  if (confOn()) return { ...t, ...r, conf: true, ns: Math.max(1, r.shortlisters.length), shortlisters: [], chooser: null, arrived: t.arrived || [], autoIds: [], phase: "nominate", shortlist: [], attempt: 1, phaseAt: Date.now() };
   const solo = !r.shortlisters.length;
   // Shortlists may repeat a name, so nobody is ever greyed out.
   return { ...t, ...r, phase: solo ? "vote" : "nominate", shortlist: solo ? t.candidates.slice() : [], attempt: 1, phaseAt: Date.now() };
 }
-const shortlistersOf = t => t.shortlisters || t.traitors;
+const shortlistersOf = t => t.conf ? (t.shortlisters || []) : t.shortlisters || t.traitors;
 const pickFor = (t, p) => !!p && p.round === t.round && (p.sub || 0) === (t.sub || 0);
 function turretProgress(t){
-  const P = picksMap(), sl = shortlistersOf(t);
+  const P = picksMap(), sl = t.conf ? (t.shortlisters || []) : shortlistersOf(t);
   const nominated = sl.filter(id => pickFor(t, P[id]) && (P[id].noms || []).length).length;
   const att = t.attempt || 1;
   const dmc = t.mode === "dmurder" && t.dm !== "cross";
   const voters = t.mode === "dmurder" && t.dm === "cross" ? t.traitors : t.chooser ? [t.chooser] : t.traitors;
   const voted = voters.filter(id => pickFor(t, P[id]) && (dmc ? (P[id].dvotes || []).length >= 2 : P[id].vote && (P[id].attempt || 1) === att && (!t.alsoMurder || !!P[id].mvote))).length;
   const decided = t.traitors.filter(id => P[id] && P[id].round === t.round && P[id].decide).length;
+  if (t.conf) return { nominated, nomTotal: Math.max(sl.length, t.ns || 0), voted: t.chooser || t.dm === "cross" ? voted : 0, voteTotal: t.chooser || t.dm === "cross" ? voters.length : 1, decided, total: t.traitors.length };
   return { nominated, nomTotal: sl.length, voted, voteTotal: voters.length, decided, total: t.traitors.length };
 }
 async function setTurret(t){
@@ -4289,11 +4337,11 @@ async function resolveOffer(t, accepted){
 async function fanOut(t, force){
   if (isTrial() || !t) return;
   const progress = turretProgress(t);
-  const key = JSON.stringify([t.round, t.sub, t.mode, t.phase, t.attempt, t.shortlist, t.entries, t.victim, t.victims, t.lists, t.tie, progress, nominationsOf(t)]);
+  const key = JSON.stringify([t.round, t.sub, t.mode, t.phase, t.attempt, t.shortlist, t.entries, t.victim, t.victims, t.lists, t.tie, progress, nominationsOf(t), t.chooser, t.shortlisters, t.conf ? confNotesFor(t, t.traitors, null) : 0]);
   if (!force && key === lastFanKey) return;
   lastFanKey = key;
   const view = { round: t.round, sealedAt: t.sealedAt || 0, special: t.special === "haunt" ? null : t.special || null, marked: t.marked || null, pvictim: t.pvictim || null, dm: t.dm || null, lists: t.lists || null, victims: t.victims || null, noMurder: !!t.noMurder, traitors: t.traitors, sub: t.sub || 0, chooser: t.chooser || null, shortlisters: t.shortlisters || null, nomMin: t.nomMin || 1, nomMax: t.nomMax || 2, taken: nominationsOf(t), optional: !!t.optional, declined: t.declined || null, accepted: !!t.accepted, refused: !!t.refused, mode: t.mode || "murder", task: t.task || null, failed: !!t.failed, phase: t.phase, attempt: t.attempt || 1, candidates: t.candidates, shortlist: t.shortlist, entries: t.entries || null, victim: t.victim, alsoMurder: !!t.alsoMurder, murder: t.murder || null, tie: t.tie, firstTie: t.firstTie || null, randomPick: !!t.randomPick, progress };
-  await Promise.all(t.traitors.map(id => db.doc("turret/"+id).set(secretView(view, t, id))));
+  await Promise.all(t.traitors.map(id => { const v = secretView(view, t, id); if (t.conf) v.notes = confNotesFor(t, v.traitors, id); return db.doc("turret/"+id).set(v); }));
 }
 
 /* ----- recruitment ----- */
@@ -5353,7 +5401,7 @@ function oddsHtml(){
     ` <span class="muted">(${d > 0 ? "up" : "down"} from ${c.prev}%)</span>`;
   return `<span class="recommend"><span class="kicker">Traitors' chances</span> <b>${c.pct}%</b>${trend}</span>`;
 }
-function recommendHtml(){ return secretNoteHtml() + oddsHtml() + recommendHtml_(); }
+function recommendHtml(){ return secretNoteHtml() + confHostHtml() + oddsHtml() + recommendHtml_(); }
 function recommendHtml_(){
   const r = recommendNext(); if (!r) return "";
   if (blindHost()){
@@ -5500,7 +5548,7 @@ function renderShieldVote(force){
       <p class="muted" style="margin:0">It closes when you start breakfast. Only the winner is told, as breakfast starts.</p>`;
   } else if (live && sv.twoStep){
     html = "";   // the two-step night panel carries the shield vote
-  } else if (live && isPlayerView() && !isScreenView() && (sv.voters || []).includes(me) && living.includes(me)){
+  } else if (live && isPlayerView() && !isScreenView() && !phonesHideNight() && (sv.voters || []).includes(me) && living.includes(me)){
     const mine = mySvoteView(), pick = mine && mine.round === sv.round && mine.game === sv.game ? mine.target : null;
     const opts = (sv.candidates || living).filter(id => id !== me && living.includes(id));
     key = ["p", sv.round, pick, opts.join(",")].join("|");
@@ -5538,7 +5586,7 @@ async function svBotAutomation(){
     const opts = (sv.candidates || living).filter(x => x !== id && living.includes(x));
     let data;
     if (!cur){
-      const n = sv.twoStep ? (sv.shape || {}).P || 1 : 1, picks = brainShieldPick(id, opts, n);
+      const n = confTonight() ? 1 : sv.twoStep ? (sv.shape || {}).P || 1 : 1, picks = brainShieldPick(id, opts, n);
       data = { round: sv.round, game: sv.game, targets: picks, target: picks[0] || null, at: now };
     } else {
       const sh = sv.shape || { L: 3, pick: 1, groups: 1 }, L = nightRandomList(sv, id, sh.L);
@@ -5640,10 +5688,11 @@ async function turretAutomation(){
   if (turretBusy || !(role === "host" || isTrial())) return;
   turretBusy = true;
   try {
+    await confManage().catch(()=>{});
     const t = turretState(), now = Date.now();
     if (t && t.phase === "decide"){
       const P = picksMap();
-      if (now >= t.phaseAt + TRIAL_PICK_MS) t.traitors.filter(isBotId).forEach(id => {
+      if (now >= t.phaseAt + TRIAL_PICK_MS) t.traitors.filter(id => isAutoT(t, id)).forEach(id => {
         if (!(P[id] && P[id].round === t.round && P[id].decide)) setBotPick("tpicks", id, { round: t.round, decide: Math.random() < 0.5 ? "recruit" : "murder" });
       });
       const picks = t.traitors.map(id => P[id] && P[id].round === t.round ? P[id].decide : null);
@@ -5669,7 +5718,7 @@ async function turretAutomation(){
       if (now >= t.phaseAt + TRIAL_PICK_MS){
         // Bots (and trial sample players) play their part: shortlisters shortlist, the chooser chooses.
         const sub = t.sub || 0, BP = picksMap();
-        if (t.phase === "nominate") shortlistersOf(t).filter(isBotId).forEach(id => {
+        if (t.phase === "nominate") shortlistersOf(t).filter(id => isAutoT(t, id)).forEach(id => {
           const p = BP[id];
           if (pickFor(t, p) && p.noms && p.noms.length) return;
           const taken = TWO_STEP_MODES.includes(t.mode) && t.special !== "deathlist" ? [] : nominationsOf(t), pool = shuffle(t.candidates.filter(c => !taken.includes(c)));
@@ -5677,7 +5726,7 @@ async function turretAutomation(){
           if (pool.length) setBotPick("tpicks", id, { round: t.round, sub, noms: t.mode === "cull" ? pool.slice(0, n) : brainMurderPick(id, pool, n), vote: null });
         });
         else if (t.mode === "dmurder") dmBotVotes(t, sub);
-        else (t.chooser ? [t.chooser] : t.traitors).filter(isBotId).forEach(id => {
+        else (t.chooser ? [t.chooser] : t.conf ? [] : t.traitors).filter(id => isAutoT(t, id)).forEach(id => {
           const p = BP[id];
           if (pickFor(t, p) && p.vote && (p.attempt || 1) === (t.attempt || 1) && (!t.alsoMurder || p.mvote)) return;
           const opts = t.mode === "cull" ? t.shortlist.filter(x => x !== id) : t.shortlist;
@@ -5941,7 +5990,7 @@ function renderTurret(force){
       <div class="acts"><button class="btn" type="button" data-turret="pheld-ok">Close</button></div>`;
   } else if (player && gameState().started && ownRole() === "traitor" && myTurretView() && TWO_STEP_MODES.includes(myTurretView().mode) && myTurretView().phase !== "decide" && myTurretView().phase !== "offer"){
     html = "";   // the two-step night panel handles this Traitor's jobs
-  } else if (player && gameState().started && ownRole() === "traitor"){
+  } else if (player && gameState().started && ownRole() === "traitor" && !(phonesHideNight() && ["decide", "nominate", "vote", "tie"].includes((myTurretView() || {}).phase))){
     const tv = myTurretView();
     let waiting = false;   // once a Traitor has nothing left to do, their Turret panel goes away
     if (tv && tv.phase !== "closed" && !allStatus()[myId()]){
@@ -7561,7 +7610,8 @@ function renderNight(force){
   const stage = $("nightStage"); if (!stage) return;
   const sv = nightSv(), me = myId();
   let html = "", key = "";
-  if (sv && isPlayerView() && !isScreenView() && (sv.voters || []).includes(me) && livingIds().includes(me) && !allStatus()[me]){
+  confNightStep = 0; confNightWaiting = false;
+  if (sv && isPlayerView() && !isScreenView() && !phonesHideNight() && (sv.voters || []).includes(me) && livingIds().includes(me) && !allStatus()[me]){
     const J = nightJobs(sv), shape = sv.shape || { P: 3, L: 6, groups: 1, pick: 1 }, msv = mySvFor(sv);
     const words = ["one", "one", "two", "three", "four", "five", "six"];
     // The recruit-or-murder question is its own panel; the two steps wait for it.
@@ -7570,6 +7620,7 @@ function renderNight(force){
     const lone = J.t && J.t.mode === "recruit" && (J.t.traitors || []).length === 1;
     const loneKey = lone ? "traitors.loneRecruit." + sv.game + "." + sv.round + "." + me : null;
     if (lone && !store.get(loneKey)){
+      confNightStep = 1;
       const open = stage.dataset.loneOpen === loneKey;
       key = ["lone", loneKey, open].join("|");
       html = open
@@ -7586,8 +7637,10 @@ function renderNight(force){
     const target = J.t && J.t.mode === "recruit" ? "recruited" : "murdered";
     let step = 1, html2 = "", q = "", list = [], groups = null, kind = "", count = shape.P, waitShort = false;
     if (J.shortlister && J.t && J.t.secretMe && J.t.mode === "dmurder") count = J.t.nomMax || 2 * shape.P;   // both shortlists
+    const confOne = !!confTonight();   // in the confessional the shield vote is for one player
     if (!step1Done){
       kind = J.shortlister ? "noms" : "shield";
+      if (kind === "shield" && confOne) count = 1;
       const grid = sv.candidates ? sv.candidates.filter(id => id !== me) : J.shortlister && sv.special === "deathlist" ? livingIds() : J.shortlister && J.t.special === "marked" && (J.t.marked || []).length ? J.t.marked.filter(id => id !== me && livingIds().includes(id)) : livingIds().filter(id => id !== me);
       // Death list: the second writer can't repeat names the first writer already put down, so the list comes out full.
       const dlTaken = J.shortlister && J.t && J.t.special === "deathlist" ? (J.t.taken || []).filter(id => !((J.pk && pickFor(J.t, J.pk) && J.pk.noms) || []).includes(id)) : [];
@@ -7600,6 +7653,7 @@ function renderNight(force){
         : J.cull ? "Tonight is the cull: you must murder one of your own, and no shield can save them. You'll choose in step 2. This step is cover and doesn't count. Pick any."
         : J.traitor && J.t && J.t.secretOther ? "The Secret Traitor is writing tonight's shortlist, and you'll murder from it in step 2. This step is cover and doesn't count. Pick any."
         : J.traitor ? "This one is cover and doesn't count. Pick any."
+        : confTonight() ? "Who should be protected tonight? Choose one player for the shield."
         : "Who should be protected tonight? Your votes go to the shield.";
     } else {
       step = 2; count = shape.pick;
@@ -7634,12 +7688,17 @@ function renderNight(force){
         q = ((J.t.attempt || 1) > 1 ? "It's a tie, so vote again. " : "") + "The cull: which Traitor must go? You can't choose yourself. No shield can save them, and at breakfast everyone will learn they were a Traitor.";
       } else {
         kind = "poll";
+        if (confOne){ list = livingIds().filter(id => id !== me); count = 1; }   // the confessional asks about everyone still in
+        else {
         const all = nightRandomList(sv, me, shape.L);
         if (shape.groups === 2){ const h = shape.L / 2; groups = [all.slice(0, h), all.slice(h)]; } else list = all;
-        q = J.traitor ? `This one is cover and doesn't count. Pick any ${shape.pick === 2 ? "two, one from each group" : "one"}.`
+        }
+        q = confOne ? (J.traitor ? "This one is cover and doesn't count. Pick anyone." : "Who do you suspect? Choose the player you think is most likely a Traitor.")
+          : J.traitor ? `This one is cover and doesn't count. Pick any ${shape.pick === 2 ? "two, one from each group" : "one"}.`
           : shape.pick === 2 ? "Which two are most likely Traitors? One from each group." : "Which of these is most likely a Traitor?";
       }
     }
+    confNightStep = step; confNightWaiting = waitShort;
     const selKey = [sv.round, step, kind, J.t ? J.t.phase + (J.t.attempt || 1) : ""].join("|");
     if (selKey !== nightSelKey){ nightSelKey = selKey; nightSel = []; }
     key = ["n", selKey, JSON.stringify(nightSel), nightSaving, waitShort, JSON.stringify(list), JSON.stringify(groups), J.t && J.t.task].join("|");
@@ -7701,7 +7760,7 @@ $("nightStage").addEventListener("click", e => {
     const v = b.dataset.nsel, kind = $("nightStage").dataset.kind, sv = nightSv(); if (!sv) return;
     const shape = sv.shape || {}, J = nightJobs(sv);
     if (kind === "noms" || kind === "shield"){
-      const lim = shape.P || 1;
+      const lim = kind === "shield" && confTonight() ? 1 : shape.P || 1;
       nightSel = nightSel.includes(v) ? nightSel.filter(x => x !== v) : nightSel.concat([v]).slice(-lim);
     } else if (v.split("|").length === 3){
       // Groups: one from each, and never the same person twice.
@@ -7753,6 +7812,407 @@ async function submitNight(){
   if (kind === "choose2") return save("tpicks", { ...prev, round: t.round, sub, attempt: t.attempt || 1, mvote: ids[0] });
   if (kind === "choose" || kind === "cull") return save("tpicks", { ...prev, round: t.round, sub, attempt: t.attempt || 1, vote: ids[0], ...(t.alsoMurder ? { mvote: null } : {}) });
 }
+
+/* ---------- the confessional ----------
+   An optional way to run the nights: instead of using their phones, players visit a confessional device one at a time.
+   Everyone visits every night, for at least 30 seconds, so nobody can tell who the Traitors are.
+   - settings/confessional { on, order: "free" | "called", record }   the host's switch
+   - game/conf { open, round, game, order }   tonight's confessional, readable by everyone
+   - pins/{id} { hash, round, game }   each player's PIN for tonight (only they and the host can read it)
+   - unlock/{device} { player, hash, round, game, at }   the confessional's current visitor; the database checks the PIN
+   - cvisits/{id} { round, game, done, at }   who has been in tonight
+   - tnotes/{id} { round, game, text, at }   a Traitor's note for the others (the host passes it on in their Turret view)
+   While a visitor is in, the confessional device acts as their phone for the night: it reads and writes their documents. */
+let liveConfSetting = null, liveConfPub = null, liveCvisits = {}, hostUnlocks = {}, hostTnotes = {}, myPin = null;
+let confVisit = null, confPinFor = null, confPinDigits = "", confPinMsg = "", confMineUnsubs = [], confBotAt = 0, confKey = "", confPubBusy = false;
+let confRec = null, confReel = null;   // the recording in progress; the reel being watched
+const CONF_MIN_MS = 30000, CONF_REC_MS = 20000;
+const isConfDevice = () => role === "confessional" || (isTrial() && trialView === "confessional");
+function trialConfSetting(){ try { return JSON.parse(store.get("traitors.trialConf") || "null") || {}; } catch(_){ return {}; } }
+const confSetting = () => (isTrial() ? trialConfSetting() : liveConfSetting) || {};
+const confOn = () => !!confSetting().on;
+const confPub = () => (isTrial() ? trialGame.confPub : liveConfPub) || null;
+const confTonight = () => { const p = confPub(); return p && p.open && p.game === svGame() && gameState().started ? p : null; };
+const cvisitsMap = () => (isTrial() ? trialGame.cvisits : liveCvisits) || {};
+const visitedTonight = id => { const p = confPub(), v = cvisitsMap()[id]; return !!(p && v && v.done && v.round === p.round && v.game === p.game); };
+const phonesHideNight = () => !!confTonight() && !isConfDevice();
+const myPinView = () => isTrial() ? ((trialGame.pins || {})[TRIAL_ME] || null) : myPin;
+const pinSetTonight = () => { const p = confTonight(), v = myPinView(); return !!(p && v && v.round === p.round && v.game === p.game); };
+async function pinHash(id, round, pin){
+  const d = new TextEncoder().encode(id + "|" + round + "|" + pin);
+  const h = await crypto.subtle.digest("SHA-256", d);
+  return [...new Uint8Array(h)].map(b => b.toString(16).padStart(2, "0")).join("");
+}
+async function setConfSetting(patch){
+  const next = { ...confSetting(), ...patch };
+  if (isTrial()){ store.set("traitors.trialConf", JSON.stringify(next)); renderWall(); renderConfSettings(); return; }
+  try { await db.doc("settings/confessional").set(next); liveConfSetting = next; renderConfSettings(); renderWall(); } catch(_){ toast("That didn't save. Try again."); }
+}
+async function putConfPub(p){
+  if (isTrial()){ trialGame.confPub = p; saveTrial(); return; }
+  liveConfPub = p; await db.doc("game/conf").set(p);
+}
+async function putCvisit(id, v){
+  if (isTrial()){ trialGame.cvisits = { ...(trialGame.cvisits || {}), [id]: v }; saveTrial(); return; }
+  liveCvisits = { ...liveCvisits, [id]: v }; await db.doc("cvisits/" + id).set(v);
+}
+// Who is in a confessional right now (the host's device knows this from the unlock records).
+function confPresent(){
+  if (isTrial()){ const u = trialGame.confUnlock; return u && u.player ? [u.player] : []; }
+  const now = Date.now(), p = confPub();
+  return Object.values(hostUnlocks).filter(u => u && u.player && (!p || u.round === p.round) && now - (u.at || 0) < 20 * 60000).map(u => u.player);
+}
+// A Traitor's notes, as the given Traitor may see them: only from the Traitors they know about (the Secret Traitor stays hidden).
+function confNotesFor(t, known, viewer){
+  const N = isTrial() ? (trialGame.tnotes || {}) : hostTnotes, ok = new Set([...(known || []), viewer]);
+  return Object.entries(N).filter(([id, n]) => ok.has(id) && n && n.round === t.round && n.game === svGame() && n.text)
+    .map(([id, n]) => ({ from: id, text: String(n.text).slice(0, 240), at: n.at || 0 })).sort((a, b) => a.at - b.at);
+}
+const isAutoT = (t, id) => isBotId(id) || ((t && t.autoIds) || []).includes(id);
+
+/* host: keeps tonight's confessional running (called from the Turret automation) */
+async function confManage(){
+  if (!(role === "host" || isTrial())) return;
+  const t = turretState(), p = confPub(), now = Date.now();
+  const want = confOn() && gameState().started && t && t.phase !== "closed" && !murderActive();
+  if (want && (!p || !p.open || p.round !== t.round || p.game !== svGame())){
+    if (confPubBusy) return; confPubBusy = true;
+    try { await putConfPub({ open: true, round: t.round, game: svGame(), order: shuffle(livingIds()), at: now }); } finally { confPubBusy = false; }
+    return;
+  }
+  if (!want && p && p.open){ await putConfPub({ ...p, open: false }); return; }
+  if (!want) return;
+  const living = livingIds(), unvisited = living.filter(id => !visitedTonight(id));
+  // Bots (and trial sample players) visit by themselves, one every few seconds, in turn when the order is called.
+  if (now >= confBotAt){
+    const called = confSetting().order === "called", queue = called ? (p.order || []).filter(id => unvisited.includes(id)) : shuffle(unvisited);
+    const next = called ? (queue.slice(0, 2).find(isBotId) || null) : queue.find(isBotId) || null;
+    if (next){ confBotAt = now + 2500 * TSPEED(); await putCvisit(next, { round: p.round, game: p.game, done: true, at: now }); }
+  }
+  // The Turret: the first Traitors in write the shortlist; the last Traitor in makes the choice.
+  if (!t.conf || !["decide", "nominate", "vote"].includes(t.phase)) return;
+  const present = confPresent(), avail = id => present.includes(id) || isAutoT(t, id);
+  let arrived = (t.arrived || []).slice(), changed = false;
+  t.traitors.forEach(id => { if (!arrived.includes(id) && (present.includes(id) || visitedTonight(id))){ arrived.push(id); changed = true; } });
+  let shortlisters = (t.shortlisters || []).slice(), chooser = t.chooser || null, autoIds = (t.autoIds || []).slice();
+  const allIn = living.every(id => visitedTonight(id));
+  if (allIn && t.traitors.some(id => !autoIds.includes(id))){ autoIds = t.traitors.slice(); changed = true; }   // everyone's been in and the Turret isn't done: finish it for them
+  if (t.phase === "nominate" && (t.ns || 0) > shortlisters.length){
+    for (const id of (allIn ? t.traitors : arrived)){ if (shortlisters.length >= t.ns) break; if (avail(id) && !shortlisters.includes(id) && id !== t.secret){ shortlisters.push(id); changed = true; } }
+  }
+  if (!chooser && t.phase !== "decide"){
+    const pool = (allIn ? t.traitors : arrived).filter(id => id !== t.secret);
+    if (allIn || t.traitors.every(id => arrived.includes(id))){
+      const last = pool[pool.length - 1];
+      if (last && (avail(last) || allIn)){ chooser = last; changed = true; }
+    }
+  }
+  if (changed) await setTurret({ ...t, arrived, shortlisters, chooser, autoIds });
+}
+
+/* players' phones: the PIN, and where to go */
+function renderConfStage(){
+  const stage = $("confStage"); if (!stage) return;
+  let html = "", key = "";
+  const p = confTonight(), me = myId();
+  if (isConfDevice()){ renderConfDevice(stage); return; }
+  if (p && isScreenView()){
+    const living = livingIds(), left = living.filter(id => !visitedTonight(id));
+    const called = confSetting().order === "called", queue = (p.order || []).filter(id => left.includes(id));
+    key = ["cs", p.round, left.join(","), called].join("|");
+    html = `<span class="kicker">The confessional</span>${!left.length ? `<h3>Everyone has been to the confessional</h3>`
+      : called ? `<h3>Next: ${escapeHtml(nameOf(queue[0]))}</h3>${queue[1] ? `<p class="muted" style="margin:0">Then ${escapeHtml(nameOf(queue[1]))}${queue.length > 2 ? ` · ${queue.length - 2} more after them` : ""}</p>` : ""}`
+      : `<h3>The confessional is open</h3><p style="margin:0">Still to visit (${left.length}): ${left.map(id => escapeHtml(nameOf(id))).join(", ")}</p>`}`;
+  } else if (p && isPlayerView() && livingIds().includes(me) && !allStatus()[me]){
+    const visited = visitedTonight(me), called = confSetting().order === "called";
+    const queue = (p.order || []).filter(id => !visitedTonight(id)), pos = queue.indexOf(me);
+    const editing = stage.dataset.pinEdit === "1";
+    // While the PIN form is up, nothing else redraws it (that would wipe what's been typed).
+    key = !visited && (!pinSetTonight() || editing) ? ["cpform", p.round, editing].join("|") : ["cp", p.round, visited, called, pos].join("|");
+    if (visited) html = `<span class="kicker">The confessional</span><h3>You've been to the confessional tonight</h3><p class="muted" style="margin:0">Keep a straight face until breakfast.</p>`;
+    else if (!pinSetTonight() || editing) html = `<span class="kicker">The confessional · Night ${p.round}</span><h3>Choose tonight's PIN</h3>
+      <p style="margin:0">Pick a 4-digit PIN. You'll enter it in the confessional to unlock it. Don't let anyone see.</p>
+      <form id="confPinForm" class="conf-pin-form" autocomplete="off"><div class="field"><label for="confPin1">PIN</label><input id="confPin1" type="password" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" required></div>
+        <div class="field"><label for="confPin2">Again</label><input id="confPin2" type="password" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" required></div>
+        <div class="acts"><button class="btn solid" type="submit">Save PIN</button>${editing ? `<button class="link" type="button" data-conf="pin-cancel">Cancel</button>` : ""}</div></form>
+      <p class="error" id="confPinErr" role="alert"></p>`;
+    else html = `<span class="kicker">The confessional · Night ${p.round}</span><h3>${called ? (pos === 0 ? "You're next in the confessional" : pos === 1 ? "You're up after the next person" : "Wait to be called") : "Visit the confessional when it's free"}</h3>
+      <p style="margin:0">${called && pos > 1 ? `${pos} ${pos === 1 ? "person is" : "people are"} ahead of you. ` : ""}Tap your portrait there and enter your PIN. Tonight's choices are made in the confessional, not on your phone.</p>
+      <div class="acts"><button class="link" type="button" data-conf="pin-edit">Change my PIN</button></div>`;
+  }
+  if (!html){ if (!stage.hidden){ stage.hidden = true; confKey = ""; } return; }
+  stage.hidden = false;
+  if (key === confKey && stage.dataset.mode === "phone") return;
+  confKey = key; stage.dataset.mode = "phone"; stage.innerHTML = html;
+}
+async function saveConfPin(){
+  const a = ($("confPin1") || {}).value || "", b = ($("confPin2") || {}).value || "", err = $("confPinErr"), p = confTonight();
+  if (!/^\d{4}$/.test(a)){ err.textContent = "Enter 4 digits."; return; }
+  if (a !== b){ err.textContent = "The two PINs don't match."; return; }
+  if (!p) return;
+  const hash = await pinHash(myId(), p.round, a), v = { hash, round: p.round, game: p.game, at: Date.now() };
+  try {
+    if (isTrial()){ trialGame.pins = { ...(trialGame.pins || {}), [TRIAL_ME]: v }; saveTrial(); }
+    else { await db.doc("pins/" + me).set(v); myPin = v; }
+    $("confStage").dataset.pinEdit = ""; confKey = ""; toast("PIN saved"); renderWall();
+  } catch(_){ err.textContent = "That didn't save. Try again."; }
+}
+
+/* the confessional device */
+function confRequirementsMet(){
+  // The visitor must finish what tonight asks of them before they can leave.
+  const tv = ownRole() === "traitor" ? myTurretView() : null, pk = myPickView();
+  if (tv && tv.phase === "decide" && !(pk && pk.round === tv.round && pk.decide)) return { ok: false, why: "Choose murder or recruit first." };
+  if (nightSv()){
+    if (confNightWaiting) return { ok: false, why: "Waiting for the shortlist. Stay here a moment." };
+    if (confNightStep && confNightStep < 3) return { ok: false, why: "Finish tonight's two steps first." };
+  }
+  return { ok: true };
+}
+let confNightStep = 0, confNightWaiting = false;   // set by the night panel as it draws for the visitor
+function renderConfDevice(stage){
+  const p = confTonight(), on = confOn();
+  let html = "", key = "";
+  if (confReel){ renderConfReel(stage); return; }
+  if (!confVisit){
+    const living = livingIds(), called = confSetting().order === "called";
+    const queue = p ? (p.order || []).filter(id => !visitedTonight(id) && living.includes(id)) : [];
+    if (confPinFor && p){
+      key = ["pin", confPinFor, confPinDigits.length, confPinMsg].join("|");
+      html = `<span class="kicker">The confessional · Night ${p.round}</span><div class="conf-who">${portraitThumb(confPinFor)}<h3>${escapeHtml(nameOf(confPinFor))}, enter your PIN</h3></div>
+        <div class="conf-dots" aria-label="${confPinDigits.length} of 4 digits">${[0, 1, 2, 3].map(i => `<i class="${i < confPinDigits.length ? "on" : ""}"></i>`).join("")}</div>
+        ${confPinMsg ? `<p class="error" role="alert" style="margin:0">${escapeHtml(confPinMsg)}</p>` : ""}
+        <div class="conf-pad">${["1","2","3","4","5","6","7","8","9","back","0","ok"].map(k => `<button class="btn${k === "ok" ? " solid" : ""}" type="button" data-cpad="${k}" ${k === "ok" && confPinDigits.length < 4 ? "disabled" : ""} aria-label="${k === "back" ? "Delete" : k === "ok" ? "Unlock" : k}">${k === "back" ? "⌫" : k === "ok" ? "Unlock" : k}</button>`).join("")}</div>
+        <div class="acts"><button class="link" type="button" data-conf="pin-close">Not me</button></div>`;
+    } else if (!on){
+      key = "off"; html = `<span class="kicker">The confessional</span><h3>Confessional mode is off</h3><p class="muted" style="margin:0">The host can turn it on in the Host's table.</p>`;
+    } else if (!p){
+      key = ["closed", gameState().started].join("|");
+      html = `<span class="kicker">The confessional</span><h3>The confessional is closed</h3><p class="muted" style="margin:0">It opens when the Turret does.</p>
+        ${!gameState().started && confSetting().record !== false ? `<div class="acts"><button class="btn" type="button" data-conf="reel">The confession reel</button></div>` : ""}`;
+    } else {
+      key = ["wall", p.round, living.map(id => id + (visitedTonight(id) ? "v" : "")).join(","), called, queue.slice(0, 2).join(",")].join("|");
+      const can = id => !visitedTonight(id) && (!called || queue.slice(0, 2).includes(id)) && (!isTrial() || id === TRIAL_ME);
+      html = `<span class="kicker">The confessional · Night ${p.round}</span><h3>${!queue.length ? "Everyone has been in tonight" : called ? `Next: ${escapeHtml(nameOf(queue[0]))}` : "Tap your portrait"}</h3>
+        <p class="muted" style="margin:0">${!queue.length ? "Breakfast is coming." : "Then enter the PIN you chose on your phone. Your visit lasts at least 30 seconds."}${isTrial() ? " In the trial, only you visit; the sample players go in by themselves." : ""}</p>
+        <div class="choices conf-wall">${living.map(id => `<button class="choice" type="button" data-cwho="${escapeHtml(id)}" ${can(id) ? "" : "disabled"}>${portraitThumb(id)}<span>${escapeHtml(nameOf(id))}${visitedTonight(id) ? "<br><small>Visited</small>" : ""}</span></button>`).join("")}</div>`;
+    }
+  } else {
+    const v = confVisit, left = Math.max(0, Math.ceil((v.start + CONF_MIN_MS - Date.now()) / 1000)), req = confRequirementsMet();
+    const traitor = ownRole() === "traitor", tv = traitor ? myTurretView() : null, notes = tv && tv.notes ? tv.notes : [];
+    const recOn = confSetting().record && !v.recDone && req.ok;
+    const ready = left === 0 && req.ok && !confRec;
+    key = ["visit", v.player, left, req.ok, req.why, traitor, JSON.stringify(notes), recOn, !!confRec, confRec && confRec.state, v.recDone].join("|");
+    html = `<div class="conf-strip"><span class="kicker">The confessional · ${escapeHtml(nameOf(v.player))}</span>
+        <button class="btn solid" type="button" data-conf="done" ${ready ? "" : "disabled"}>${left ? `Done in ${left}s` : !req.ok ? "Not yet" : "I'm done"}</button></div>
+      ${!req.ok ? `<p class="muted" style="margin:0">${escapeHtml(req.why)}</p>` : left ? `<p class="muted" style="margin:0">Take your time. Everyone stays at least 30 seconds.</p>` : ""}
+      ${traitor && tv ? `<div class="conf-notes"><span class="kicker">Notes between the Traitors</span>
+        ${notes.length ? notes.map(n => `<p style="margin:0"><b>${escapeHtml(n.from === v.player ? "You" : nameOf(n.from))}:</b> ${escapeHtml(n.text)}</p>`).join("") : `<p class="muted" style="margin:0">No notes yet tonight.</p>`}
+        <form id="confNoteForm" class="conf-note-form" autocomplete="off"><label for="confNote" class="sr-only">Leave a note</label><input id="confNote" maxlength="200" placeholder="Leave a note for the other Traitors"><button class="btn small" type="submit">Leave note</button></form></div>` : ""}
+      ${recOn ? confRecHtml(v) : ""}
+      <div class="acts"><button class="link" type="button" data-conf="lock">Lock without finishing</button></div>`;
+  }
+  stage.hidden = false;
+  if (key === confKey && stage.dataset.mode === "device") return;
+  confKey = key; stage.dataset.mode = "device"; stage.innerHTML = html;
+  if (confRec && confRec.stream){ const vid = stage.querySelector("video.conf-live"); if (vid && vid.srcObject !== confRec.stream){ vid.srcObject = confRec.stream; vid.play().catch(()=>{}); } }
+}
+async function confUnlock(){
+  const p = confTonight(), id = confPinFor; if (!p || !id || confPinDigits.length !== 4) return;
+  const hash = await pinHash(id, p.round, confPinDigits);
+  confPinMsg = "";
+  if (isTrial()){
+    const pin = (trialGame.pins || {})[id];
+    if (!pin || pin.round !== p.round || pin.game !== p.game){ confPinMsg = "Set tonight's PIN on your phone first (player view)."; confPinDigits = ""; renderWall(); return; }
+    if (pin.hash !== hash){ confPinMsg = "That PIN isn't right."; confPinDigits = ""; renderWall(); return; }
+    trialGame.confUnlock = { player: id, at: Date.now() }; saveTrial();
+  } else {
+    try { await db.doc("unlock/" + me).set({ player: id, hash, round: p.round, game: p.game, at: Date.now() }); }
+    catch(_){ confPinMsg = "That PIN isn't right, or it hasn't been set yet."; confPinDigits = ""; renderWall(); return; }
+    confSubscribe(id);
+  }
+  confVisit = { player: id, start: Date.now(), round: p.round, game: p.game, recDone: false };
+  confPinFor = null; confPinDigits = ""; revealed = false; msgOpen = false; nightSel = []; nightSelKey = "";
+  renderWall(); window.scrollTo(0, 0);
+}
+let confDevUid = null;
+function confSubscribe(id){
+  confUnsubscribe(true);
+  confDevUid = confDevUid || me; me = id;
+  const on = (path, cb) => { try { confMineUnsubs.push(db.doc(path).onSnapshot(cb, ()=>{})); } catch(_){} };
+  on("turret/" + id, s => { myTurret = s.exists ? s.data() : null; renderWall(); });
+  on("tpicks/" + id, s => { myPick = s.exists ? s.data() : null; renderWall(); });
+  on("svotes/" + id, s => { mySvote = s.exists ? s.data() : null; renderWall(); });
+  on("powers/" + id, s => { myPower = s.exists ? s.data() : null; renderWall(); });
+  on("roles/" + id, s => { const d = s.exists ? s.data() : null; myRole = d ? d.role : null; myAllies = d && Array.isArray(d.allies) ? d.allies : []; myRoleDoc = d; renderWall(); });
+}
+function confUnsubscribe(keep){
+  confMineUnsubs.forEach(u => { try { u(); } catch(_){} }); confMineUnsubs = [];
+  if (!keep && confDevUid){ me = confDevUid; myTurret = myPick = mySvote = myPower = myRole = myRoleDoc = null; myAllies = []; }
+}
+async function confFinish(markDone){
+  const v = confVisit; if (!v) return;
+  if (confRec) await confRecStop(false);
+  try {
+    if (markDone) await putCvisit(v.player, { round: v.round, game: v.game, done: true, at: Date.now() });
+    if (isTrial()) trialGame.confUnlock = null, saveTrial();
+    else { const dev = confDevUid || me; confUnsubscribe(false); await db.doc("unlock/" + dev).delete().catch(()=>{}); }
+  } catch(_){ toast("That didn't save. Try again."); return; }
+  confVisit = null; revealed = false; msgOpen = false; nightSel = []; nightSelKey = ""; confKey = "";
+  renderWall(); window.scrollTo(0, 0);
+}
+async function saveConfNote(){
+  const inp = $("confNote"), text = (inp && inp.value || "").trim().slice(0, 200), v = confVisit; if (!text || !v) return;
+  const n = { round: v.round, game: v.game, text, at: Date.now() };
+  try {
+    if (isTrial()) trialGame.tnotes = { ...(trialGame.tnotes || {}), [TRIAL_ME]: n }, saveTrial();
+    else await db.doc("tnotes/" + v.player).set(n);
+    toast("Note left"); renderWall();
+  } catch(_){ toast("That didn't save. Try again."); }
+}
+$("confStage").addEventListener("click", async e => {
+  const who = e.target.closest("[data-cwho]"); if (who && !who.disabled){ confPinFor = who.dataset.cwho; confPinDigits = ""; confPinMsg = ""; renderWall(); return; }
+  const k = e.target.closest("[data-cpad]");
+  if (k){ const d = k.dataset.cpad; if (d === "back") confPinDigits = confPinDigits.slice(0, -1); else if (d === "ok") { await confUnlock(); return; } else if (confPinDigits.length < 4) confPinDigits += d; confPinMsg = ""; renderWall(); return; }
+  const a = e.target.closest("[data-conf]"); if (!a) return;
+  const act = a.dataset.conf;
+  if (act === "pin-close"){ confPinFor = null; confPinDigits = ""; confPinMsg = ""; renderWall(); }
+  else if (act === "pin-edit"){ $("confStage").dataset.pinEdit = "1"; confKey = ""; renderWall(); }
+  else if (act === "pin-cancel"){ $("confStage").dataset.pinEdit = ""; confKey = ""; renderWall(); }
+  else if (act === "done"){ if (confVisit && Date.now() >= confVisit.start + CONF_MIN_MS && confRequirementsMet().ok) await confFinish(true); }
+  else if (act === "lock") await confFinish(false);
+  else if (act === "rec-start") confRecStart();
+  else if (act === "rec-stop") confRecStop(true);
+  else if (act === "rec-skip"){ if (confVisit){ confVisit.recDone = true; confKey = ""; renderWall(); } }
+  else if (act === "reel") openConfReel();
+  else if (act === "reel-close"){ if (confReel && confReel.url) URL.revokeObjectURL(confReel.url); confReel = null; confKey = ""; renderWall(); }
+  else if (act === "reel-next" || act === "reel-prev"){ if (confReel){ confReel.i = Math.max(0, Math.min(confReel.clips.length - 1, confReel.i + (act === "reel-next" ? 1 : -1))); confKey = ""; renderWall(); } }
+  else if (act === "reel-download") downloadConfClip();
+  else if (act === "reel-clear"){ confReel.confirm = true; confKey = ""; renderWall(); }
+  else if (act === "reel-clear-no"){ confReel.confirm = false; confKey = ""; renderWall(); }
+  else if (act === "reel-clear-yes"){ await confClipsClear(); confReel = null; confKey = ""; toast("Every confession deleted"); renderWall(); }
+});
+$("confStage").addEventListener("submit", e => {
+  if (e.target.id === "confPinForm"){ e.preventDefault(); saveConfPin(); }
+  if (e.target.id === "confNoteForm"){ e.preventDefault(); saveConfNote(); }
+});
+setInterval(() => { if (confVisit && isConfDevice()) renderConfStage(); }, 500);
+
+/* recording a confession (kept only on this device) */
+const CONF_PROMPTS = {
+  traitor: ["Who did you just choose, and why them?", "Who's closest to catching you?", "Which Faithful do you trust least to stay fooled?", "How are you going to act at breakfast?", "Who would you never want as a fellow Traitor?"],
+  faithful: ["Who don't you trust, and why?", "Who would you shield tonight?", "Who's been far too quiet?", "Who's your biggest ally right now?", "If you could banish one person tomorrow, who?"]
+};
+function confPrompt(v){
+  const list = CONF_PROMPTS[ownRole() === "traitor" ? "traitor" : "faithful"];
+  let h = 0; const s = v.player + "|" + v.round; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0;
+  return list[Math.abs(h) % list.length];
+}
+function confRecHtml(v){
+  const q = confPrompt(v);
+  if (confRec && confRec.state === "recording"){
+    const left = Math.max(0, Math.ceil((confRec.started + CONF_REC_MS - Date.now()) / 1000));
+    return `<div class="conf-rec"><span class="kicker">Recording · ${left}s</span><p style="margin:0">${escapeHtml(q)}</p><video class="conf-live" muted playsinline></video>
+      <div class="acts"><button class="btn solid danger" type="button" data-conf="rec-stop">Stop</button></div></div>`;
+  }
+  if (confRec && confRec.state === "starting") return `<div class="conf-rec"><span class="kicker">Camera</span><p class="muted" style="margin:0">Starting the camera…</p></div>`;
+  return `<div class="conf-rec"><span class="kicker">A confession (optional)</span><p style="margin:0">${escapeHtml(q)}</p><p class="muted" style="margin:0">Answer to the camera in 20 seconds or less. It stays on this device until the game is over.</p>
+    <div class="acts"><button class="btn" type="button" data-conf="rec-start">Record</button><button class="link" type="button" data-conf="rec-skip">Skip</button></div></div>`;
+}
+async function confRecStart(){
+  if (!confVisit || confRec) return;
+  if (!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia && window.MediaRecorder)){ toast("This device can't record video here"); confVisit.recDone = true; renderWall(); return; }
+  confRec = { state: "starting" }; confKey = ""; renderWall();
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user" }, audio: true });
+    const mime = ["video/mp4", "video/webm;codecs=vp8,opus", "video/webm"].find(m => MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(m)) || "";
+    const rec = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined), chunks = [];
+    rec.ondataavailable = ev => { if (ev.data && ev.data.size) chunks.push(ev.data); };
+    const meta = { player: confVisit.player, name: nameOf(confVisit.player), role: ownRole() === "traitor" ? "traitor" : "faithful", round: confVisit.round, game: confVisit.game, prompt: confPrompt(confVisit), at: Date.now() };
+    rec.onstop = async () => {
+      stream.getTracks().forEach(tr => tr.stop());
+      if (confRec && confRec.keep && chunks.length){ const blob = new Blob(chunks, { type: rec.mimeType || mime || "video/webm" }); await confClipPut({ ...meta, blob, mime: blob.type }).catch(()=> toast("The confession couldn't be saved on this device")); toast("Confession saved"); }
+      confRec = null; if (confVisit) confVisit.recDone = true; confKey = ""; renderWall();
+    };
+    confRec = { state: "recording", stream, rec, started: Date.now(), keep: true };
+    rec.start(1000);
+    confRec.timer = setTimeout(() => confRecStop(true), CONF_REC_MS);
+    confKey = ""; renderWall();
+  } catch(_){ confRec = null; toast("The camera isn't available"); if (confVisit) confVisit.recDone = true; confKey = ""; renderWall(); }
+}
+async function confRecStop(keep){
+  const r = confRec; if (!r || !r.rec) { confRec = null; return; }
+  clearTimeout(r.timer); r.keep = keep;
+  try { if (r.rec.state !== "inactive") r.rec.stop(); else { r.stream.getTracks().forEach(t => t.stop()); confRec = null; } } catch(_){ confRec = null; }
+}
+function confDb(){
+  return new Promise((res, rej) => { const q = indexedDB.open("traitors-confessions", 1); q.onupgradeneeded = () => q.result.createObjectStore("clips", { keyPath: "id", autoIncrement: true }); q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error); });
+}
+async function confClipPut(c){ const d = await confDb(); return new Promise((res, rej) => { const tx = d.transaction("clips", "readwrite"); tx.objectStore("clips").add(c); tx.oncomplete = res; tx.onerror = () => rej(tx.error); }); }
+async function confClipsAll(){ const d = await confDb(); return new Promise((res, rej) => { const q = d.transaction("clips").objectStore("clips").getAll(); q.onsuccess = () => res(q.result || []); q.onerror = () => rej(q.error); }); }
+async function confClipsClear(){ const d = await confDb(); return new Promise((res, rej) => { const tx = d.transaction("clips", "readwrite"); tx.objectStore("clips").clear(); tx.oncomplete = res; tx.onerror = () => rej(tx.error); }); }
+async function openConfReel(){
+  let clips = []; try { clips = (await confClipsAll()).sort((a, b) => a.at - b.at); } catch(_){}
+  confReel = { clips, i: 0, confirm: false }; confKey = ""; renderWall();
+}
+function renderConfReel(stage){
+  const R = confReel, c = R.clips[R.i];
+  const key = ["reel", R.i, R.clips.length, R.confirm].join("|");
+  if (key === confKey && stage.dataset.mode === "reel") return;
+  if (R.url){ URL.revokeObjectURL(R.url); R.url = null; }
+  if (c) R.url = URL.createObjectURL(c.blob);
+  stage.hidden = false; confKey = key; stage.dataset.mode = "reel";
+  stage.innerHTML = !R.clips.length
+    ? `<span class="kicker">The confession reel</span><h3>No confessions yet</h3><p class="muted" style="margin:0">Confessions recorded on this device appear here once the game is over.</p><div class="acts"><button class="btn" type="button" data-conf="reel-close">Close</button></div>`
+    : `<span class="kicker">The confession reel · ${R.i + 1} of ${R.clips.length}</span>
+      <h3>${escapeHtml(c.name)} <span class="${c.role === "traitor" ? "tt" : "tf"}" style="font-size:.8em">· ${c.role === "traitor" ? "Traitor" : "Faithful"} · Night ${c.round}</span></h3>
+      <p class="muted" style="margin:0">${escapeHtml(c.prompt || "")}</p>
+      <video class="conf-reel" src="${R.url}" controls autoplay playsinline></video>
+      <div class="acts"><button class="btn" type="button" data-conf="reel-prev" ${R.i ? "" : "disabled"}>Previous</button><button class="btn solid" type="button" data-conf="reel-next" ${R.i < R.clips.length - 1 ? "" : "disabled"}>Next</button></div>
+      <div class="acts"><button class="link" type="button" data-conf="reel-download">Download this clip</button>
+        ${R.confirm ? `<span class="confirm" style="flex-direction:row;gap:8px">Delete every confession on this device? <button class="btn small danger" type="button" data-conf="reel-clear-yes">Yes, delete</button><button class="link" type="button" data-conf="reel-clear-no">Cancel</button></span>`
+          : `<button class="link" type="button" data-conf="reel-clear">Delete all</button>`}<button class="link" type="button" data-conf="reel-close">Close</button></div>`;
+}
+function downloadConfClip(){
+  const R = confReel, c = R && R.clips[R.i]; if (!c) return;
+  const a = document.createElement("a"), ext = /mp4/.test(c.mime || "") ? "mp4" : "webm";
+  a.href = URL.createObjectURL(c.blob); a.download = `confession-${String(c.name).replace(/[^\w-]+/g, "_")}-night${c.round}.${ext}`;
+  document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+}
+
+/* the host's switch and status */
+function renderConfSettings(){
+  const el = $("confSettings"); if (!el) return;
+  const s = confSetting(), code = isTrial() ? "" : (codes.confessional || "");
+  const key = JSON.stringify([s, code, isTrial()]);
+  if (el.dataset.key === key) return; el.dataset.key = key;
+  el.innerHTML = `<h3 style="font-size:1.1rem">Confessional mode</h3>
+    <p class="muted" style="margin:0">Instead of phones, players make their night choices on a confessional device, one at a time. Everyone visits every night for at least 30 seconds, so nobody can tell who the Traitors are.
+      ${isTrial() ? "In the trial, use the Confessional view above." : code ? `Sign the iPad or laptop in with the confessional code <b>${escapeHtml(code)}</b>. Two devices can share it.` : "Set a confessional code above, then sign the iPad or laptop in with it."}</p>
+    <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="confOnBox" ${s.on ? "checked" : ""}> Use the confessional for the nights</label>
+    <div class="field"><label for="confOrderSel">Order</label><select id="confOrderSel"><option value="free" ${s.order !== "called" ? "selected" : ""}>Free order: anyone goes in when it's free</option><option value="called" ${s.order === "called" ? "selected" : ""}>Called order: the community screen calls each player</option></select></div>
+    <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="confRecBox" ${s.record ? "checked" : ""}> Offer a recorded confession (optional for players; clips stay on the confessional device)</label>`;
+}
+$("confSettings").addEventListener("change", e => {
+  if (e.target.id === "confOnBox") setConfSetting({ on: e.target.checked });
+  if (e.target.id === "confOrderSel") setConfSetting({ order: e.target.value });
+  if (e.target.id === "confRecBox") setConfSetting({ record: e.target.checked });
+});
+function confHostHtml(){
+  if (!isHostView()) return "";
+  const p = confTonight(); if (!p) return "";
+  const living = livingIds(), done = living.filter(visitedTonight).length, t = turretState();
+  let duty = "";
+  if (t && t.conf && !blindHost()){
+    const sl = (t.shortlisters || []).map(nameOf).join(" and "), ch = t.chooser ? nameOf(t.chooser) : "";
+    duty = ` · Shortlist: ${sl ? escapeHtml(sl) : "the first Traitor in"} · Choice: ${ch ? escapeHtml(ch) : "the last Traitor in"}`;
+  }
+  const V = svotesMap(), R = roleMap(), tally = {};
+  living.forEach(id => { const v = V[id]; if (v && v.round === p.round && v.game === p.game && R[id] !== "traitor") (v.poll || []).forEach(x => { tally[x] = (tally[x] || 0) + 1; }); });
+  const top = Object.entries(tally).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([id, n]) => escapeHtml(nameOf(id)) + " " + n).join(" · ");
+  return `<span class="recommend"><span class="kicker">Confessional</span> <b>${done} of ${living.length} visited</b>${duty}${top ? ` · Most suspected: ${top}` : ""}</span>`;
+}
+
 async function recordShortlist(ids){ await bumpStats(s => { ids.forEach(id => add(s.shortlisted, id)); }); }
 async function recordMurder(victim, pickers){ await bumpStats(s => { (pickers || []).forEach(id => add(s.murderPicks, id)); }); }
 async function recordStartRoles(assign){ await saveStats({ startRoles: assign, events: [], cast:{}, traitorVotes:{}, received:{}, shortlisted:{}, murderPicks:{}, closeCalls:{} }); }
