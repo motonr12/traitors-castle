@@ -478,6 +478,9 @@ body.shake #immunityOverlay .betrayal-card{animation:betrayal-shake .8s cubic-be
 .award-line{font-family:var(--font-display);font-size:clamp(1.1rem,3.4vh,1.8rem);letter-spacing:.05em}
 .award .fire-row .fire-player{animation:fadein 2s ease-in .8s both}
 .final-board{display:flex;flex-direction:column;align-items:center;gap:clamp(10px,2.2vh,26px);width:100%;animation:fadein 1.4s ease-in both}
+.final-board{position:relative}
+.board-pot{position:absolute;top:0;right:0;width:max-content;text-align:right;align-items:flex-end;z-index:1}
+@media (max-width:700px){.board-pot{position:static;align-self:center;text-align:center;align-items:center}}
 .board-winners{display:flex;flex-direction:column;align-items:center;gap:clamp(8px,1.6vh,16px)}
 .board-winners .final-headline{margin:0}
 .board-winner-row .fire-player,.screen-mode .board-winner-row .fire-player{width:clamp(80px,min(12vw,19vh),220px)}
@@ -8501,7 +8504,9 @@ function finalBoardHtml(f, list, idxs){
   const awards = idxs.map(i => list[i]).map(a => `<div class="board-award"><b>${escapeHtml(a.title)}</b>
       <div class="board-award-who">${a.ids.map(id => `<span class="board-award-person">${portraitThumb(id)}<span>${escapeHtml(nameOf(id))}</span></span>`).join("")}</div>
       <span class="muted">${escapeHtml(a.line)}</span></div>`).join("");
+  const pot = ((potState() || {}).text || "").trim();
   return `<div class="final-board">
+    ${pot ? `<aside class="pot-corner board-pot" aria-label="Prize Pot"><span class="pot-kicker">${tw ? "The Traitors take the pot" : "The Faithful share the pot"}</span><span class="pot-value">${escapeHtml(pot)}</span></aside>` : ""}
     <div class="board-winners"><span class="kicker">The winners</span>
       <h3 class="final-headline ${tw ? "final-traitor" : "final-faithful"}">${tw ? "The Traitors win" : "The Faithful win"}</h3>
       <div class="fire-row winners board-winner-row">${winners.map(id => firePortrait(id, tw ? "TRAITOR" : "FAITHFUL", tw ? "traitor" : "")).join("")}</div></div>
