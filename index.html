@@ -4439,8 +4439,9 @@ const nightModesUsed = () => (statsNow().events || []).filter(e => e.type === "n
 const dmUsed = () => nightModesUsed().includes("dmurder") || (turretState() && turretState().mode === "dmurder" && turretState().phase !== "closed");
 const cullUsed = () => nightModesUsed().includes("cull");
 // Double murder: one Turret, two victims, one breakfast.
-//  4 Traitors: 3 shortlist, the chooser murders one Faithful from each of 2 different shortlists.
+//  4 Traitors: the other 3 share the 2 shortlists, the chooser murders one Faithful from each.
 //  3 Traitors: 2 shortlist, the chooser murders one Faithful from each shortlist.
+//  Confessional mode: the first Traitors in write the shortlists and the last one in chooses.
 //  2 Traitors: both shortlist, then each murders one Faithful from the other's shortlist.
 //  1 Traitor: picks 2 Faithful.
 async function startDoubleMurder(){
@@ -4452,12 +4453,21 @@ async function startDoubleMurder(){
   const k = traitors.length, F = candidates.length;
   // Two shortlists every time, so the groups never give the Traitor count away. The chooser murders one from each.
   const chooser = nextChooser(traitors), others = shuffle(traitors.filter(id => id !== chooser));
-  let r = { dm: "chooser", chooser, shortlisters: k === 1 ? [chooser] : k === 2 ? [others[0], chooser] : others.slice(0, 2) };
+  let r = { dm: "chooser", chooser, shortlisters: k === 1 ? [chooser] : k === 2 ? [others[0], chooser] : others.slice() };
   const per = Math.max(1, Math.min(nightShape("dmurder", living.length).P, F));
+  // Every Traitor but the chooser writes: the slots alternate between list 1 and list 2, and each list keeps its usual size.
+  const dmSlots = r.shortlisters.map((_, i) => (i % 2) + 1), quotaSlots = r.shortlisters.map(() => per);
+  if (k >= 4) [1, 2].forEach(g => { const idx = dmSlots.map((x, i) => x === g ? i : -1).filter(i => i >= 0), qs = splitQuota(per, idx.length); idx.forEach((i, j) => quotaSlots[i] = Math.max(1, qs[j])); });
+  const quota = {}, dmGroups = {};
+  if (k >= 3) r.shortlisters.forEach((id, i) => { quota[id] = quotaSlots[i]; dmGroups[id] = dmSlots[i]; });
+  r = { ...r, quota, dmGroups, ...(k >= 3 ? { quotaSlots, dmSlots } : {}) };
   // A hidden Secret Traitor writes both shortlists alone (twice the names, split in two); the others choose.
   const sec = secretActive(), secOn = !!(sec && traitors.includes(sec) && k > 1);
   if (secOn) r = { dm: "chooser", chooser: nextChooser(traitors.filter(id => id !== sec)), shortlisters: [sec], secret: sec };
   const nomN = secOn ? Math.min(2 * per, F) : per;
+  // The confessional: roles are filled in by arrival order (see confManage).
+  if (confOn()) r = secOn ? { ...r, conf: true, ns: 0, chooser: null, arrived: [], autoIds: [] }
+    : { ...r, conf: true, ns: r.shortlisters.length, shortlisters: [], chooser: null, quota: {}, dmGroups: {}, arrived: [], autoIds: [] };
   trialPicks = {};
   try {
     await setTurret({ round: (turretState()?.round || 0) + 1, mode: "dmurder", ...r, nomMin: nomN, nomMax: nomN, phase: "nominate", phaseAt: Date.now(), attempt: 1,
