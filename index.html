@@ -4968,14 +4968,15 @@ async function startMurder(){
   const chainPool = t.mode === "chain" && chainState() ? chainState().remaining.filter(id => living.includes(id)) : null;
   const field = chainPool && (!victim || chainPool.includes(victim)) ? chainPool : living;
   const shieldSave = shielded && !recruit && !failed && victim && field.includes(victim);
-  // The shielded target (if any) is always the very last portrait to appear,
+  // The shielded target (if any) is in the final group, at a random place in it,
   // except for someone who survived the poison: nobody is told who that was, so they arrive at random like everyone else.
   const lastIsVictim = shieldSave && !(held && (pAnti || pShield));
   const pool = lastIsVictim ? shuffle(field.filter(id => id !== victim)) : shielded ? shuffle(field.slice()) : shuffle(field.filter(id => id !== victim));
   // The final group: 3 portraits, or 2 once the castle is down to SMALL_BREAKFAST players or fewer.
   const smallFinal = field.length <= SMALL_BREAKFAST;
   const finalCount = smallFinal ? (lastIsVictim ? 1 : shielded ? 2 : 1) : (lastIsVictim ? 2 : shielded ? 3 : 2);
-  const finalSafe = pool.slice(-finalCount).concat(lastIsVictim ? [victim] : []), rest = pool.slice(0, Math.max(0, pool.length - finalCount));
+  // The shielded target is always in the final group, at a random place in it, so the order gives nothing away.
+  const finalSafe = shuffle(pool.slice(-finalCount).concat(lastIsVictim ? [victim] : [])), rest = pool.slice(0, Math.max(0, pool.length - finalCount));
   // After a Safety Chain the unsafe players arrive one at a time before the final three.
   const batches = field === chainPool ? rest.map(id => ({ ids: [id] })) : buildBatches(rest, field.length);
   const now = Date.now();
@@ -5020,7 +5021,7 @@ async function startMurder(){
     const killed = vs.filter(id => !(hasShield(id) || id === svWinner)), savedL = vs.filter(id => !killed.includes(id));
     const pool2 = shuffle(living.filter(id => !vs.includes(id)));
     const fc = living.length <= SMALL_BREAKFAST ? 1 : 2;
-    plan.finalSafe = pool2.slice(-fc).concat(savedL);
+    plan.finalSafe = shuffle(pool2.slice(-fc).concat(savedL));
     plan.batches = buildBatches(pool2.slice(0, Math.max(0, pool2.length - fc)), living.length);
     plan.victim = killed[0] || null; plan.victims = killed; plan.saved = savedL[0] || null; plan.savedAll = savedL;
     plan.pickers = (t.traitors || []).filter(id => { const p = PP[id]; return !!p && p.round === t.round && ((p.noms || []).some(n => vs.includes(n)) || vs.includes(p.vote) || (p.dvotes || []).some(d => vs.includes(d.id))); });
