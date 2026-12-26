@@ -7446,7 +7446,8 @@ $("rvoteStage").addEventListener("click", async e => {
 // Simulated players and bots who can come back vote a few seconds after the revive vote opens.
 const rvBotAt = {};
 async function rvBotAutomation(){
-  if (role !== "host" && !isTrial()) return;
+  // Every device re-checks, so the result clears on the screen and phones too once the next event begins.
+  if (role !== "host" && !isTrial()){ renderReviveVote(false); return; }
   const r = rvoteState(); if (!rvoteLive()) { renderReviveVote(false); return; }
   const cands = r.candidates || [], now = Date.now();
   const bots = isTrial() ? cands.filter(id => id !== TRIAL_ME) : liveBots().filter(id => cands.includes(id));
