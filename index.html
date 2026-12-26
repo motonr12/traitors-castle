@@ -4374,12 +4374,13 @@ async function applyRecruit(id, round){
   if (isTrial()){
     trialGame.roles[id] = "traitor";
     trialGame.recruited = { ...(trialGame.recruited || {}), [id]: round };
+    trialGame.becameAt = { ...(trialGame.becameAt || {}), [id]: Date.now() };
     if (id === TRIAL_ME) revealed = false;
     saveTrial(); renderWall(); return;
   }
   const all = Object.keys(roles).filter(k => roles[k] === "traitor");
   if (!all.includes(id)) all.push(id);
-  await Promise.all(all.map(tid => db.doc("roles/"+tid).set({ role:"traitor", allies: all.filter(x => x !== tid), ...(tid === id ? { recruitedRound: round } : {}) }, { merge: true })));
+  await Promise.all(all.map(tid => db.doc("roles/"+tid).set({ role:"traitor", allies: all.filter(x => x !== tid), ...(tid === id ? { recruitedRound: round, becameAt: Date.now() } : {}) }, { merge: true })));
 }
 
 /* ----- Betrayal ----- */
@@ -7320,6 +7321,7 @@ async function revivePlayer(id){
       delete trialStatus[id]; if (trialGame.hidden) delete trialGame.hidden[id];
       if (trialGame.statusAt) delete trialGame.statusAt[id]; // their first exit no longer counts
       trialGame.revived = { ...(trialGame.revived || {}), [id]: round };
+      if (newRole === "traitor") trialGame.becameAt = { ...(trialGame.becameAt || {}), [id]: Date.now() };
       if (id === TRIAL_ME) revealed = false;
       saveTrial(); if (newRole === "traitor") await endSecret(id); renderWall();
     } else {
@@ -7328,7 +7330,7 @@ async function revivePlayer(id){
       const hidden = !!secretActive();
       const traitors = Object.keys(R).filter(k => R[k] === "traitor");
       await Promise.all(Object.keys(R).filter(k => (R[k] === "traitor" && !hidden) || k === id).map(k => db.doc("roles/"+k).set(
-        R[k] === "traitor" ? { role:"traitor", allies: traitors.filter(x => x !== k), ...(k === id ? { revivedRound: round } : {}) }
+        R[k] === "traitor" ? { role:"traitor", allies: traitors.filter(x => x !== k), ...(k === id ? { revivedRound: round, becameAt: Date.now() } : {}) }
                            : { role:"faithful", ...(k === id ? { revivedRound: round } : {}) }, k === id ? {} : { merge: true })));
       await db.doc("status/"+id).delete();
       if (hidden && newRole === "traitor") await endSecret(id);
@@ -8033,7 +8035,8 @@ async function confUnlock(){
     catch(_){ confPinMsg = "That PIN isn't right, or it hasn't been chosen yet."; confPinDigits = ""; renderWall(); return; }
     confSubscribe(id);
   }
-  confVisit = { player: id, start: Date.now(), round: p.round, game: p.game, recDone: false };
+  const prev = cvisitsMap()[id];
+  confVisit = { player: id, start: Date.now(), round: p.round, game: p.game, recDone: false, prevAt: prev && prev.game === p.game ? prev.at || 0 : 0 };
   confPinFor = null; confPinDigits = ""; revealed = false; msgOpen = false; nightSel = []; nightSelKey = "";
   renderWall(); window.scrollTo(0, 0);
 }
@@ -8104,7 +8107,11 @@ setInterval(() => { if (confVisit && isConfDevice()) renderConfStage(); }, 500);
 // The same questions for everyone (so a question never gives a role away), plus one only a Traitor can be asked.
 const CONF_PROMPTS_ALL = ["Who don't you trust, and why?", "What's your strategy moving forward?", "Who is your biggest ally right now?", "Who did you just choose, and why?", "Who do you want banished next?", "Who's been far too quiet?"];
 const CONF_PROMPTS_TRAITOR = ["Would you turn on a Traitor? If so, who?"];
+const CONF_PROMPT_NEW_TRAITOR = "You're a Traitor now. How does it feel?";
 function confPrompt(v){
+  // First visit since being recruited or revived as a Traitor: ask how it feels.
+  const became = isTrial() ? ((trialGame.becameAt || {})[v.player] || 0) : ((myRoleDoc && myRoleDoc.becameAt) || 0);
+  if (ownRole() === "traitor" && became && became > (v.prevAt || 0)) return CONF_PROMPT_NEW_TRAITOR;
   const list = ownRole() === "traitor" ? CONF_PROMPTS_ALL.concat(CONF_PROMPTS_TRAITOR) : CONF_PROMPTS_ALL;
   let h = 0; const s = v.player + "|" + v.round; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0;
   return list[Math.abs(h) % list.length];
