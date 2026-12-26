@@ -8101,12 +8101,11 @@ $("confStage").addEventListener("submit", e => {
 setInterval(() => { if (confVisit && isConfDevice()) renderConfStage(); }, 500);
 
 /* recording a confession (kept only on this device) */
-const CONF_PROMPTS = {
-  traitor: ["Who did you just choose, and why them?", "Who's closest to catching you?", "Which Faithful do you trust least to stay fooled?", "How are you going to act at breakfast?", "Who would you never want as a fellow Traitor?"],
-  faithful: ["Who don't you trust, and why?", "Who would you shield tonight?", "Who's been far too quiet?", "Who's your biggest ally right now?", "If you could banish one person tomorrow, who?"]
-};
+// The same questions for everyone (so a question never gives a role away), plus one only a Traitor can be asked.
+const CONF_PROMPTS_ALL = ["Who don't you trust, and why?", "What's your strategy moving forward?", "Who is your biggest ally right now?", "Who did you just choose, and why?", "Who do you want banished next?", "Who's been far too quiet?"];
+const CONF_PROMPTS_TRAITOR = ["Would you turn on a Traitor? If so, who?"];
 function confPrompt(v){
-  const list = CONF_PROMPTS[ownRole() === "traitor" ? "traitor" : "faithful"];
+  const list = ownRole() === "traitor" ? CONF_PROMPTS_ALL.concat(CONF_PROMPTS_TRAITOR) : CONF_PROMPTS_ALL;
   let h = 0; const s = v.player + "|" + v.round; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0;
   return list[Math.abs(h) % list.length];
 }
