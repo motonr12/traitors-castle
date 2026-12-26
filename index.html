@@ -4235,10 +4235,13 @@ function myTurretView(){
     const t = trialGame.turret;
     if (!(t && t.traitors.includes(TRIAL_ME))) return null;
     const v = secretView({ ...t, special: t.special === "haunt" ? null : t.special || null, progress: turretProgress(t), taken: nominationsOf(t) }, t, TRIAL_ME);
+    withMyQuota(v, t, TRIAL_ME);
     return t.conf ? { ...v, notes: confNotesFor(t, v.traitors, TRIAL_ME) } : v;
   }
   return myTurret;
 }
+// How many names this Traitor writes on tonight's shortlist (their share of it).
+function withMyQuota(v, t, id){ const q = t.quota && t.quota[id]; if (q){ v.myQuota = q; v.nomMin = v.nomMax = q; } delete v.quota; delete v.quotaSlots; delete v.dmGroups; delete v.dmSlots; return v; }
 function myPickView(){ return isTrial() ? (trialPicks[TRIAL_ME] || null) : myPick; }
 
 /* ----- who does what in the Turret ----- */
@@ -4270,13 +4273,28 @@ function turretRoles(traitors, candidates, mode){
   // A lone Traitor shortlists for themselves, then chooses from their own list.
   if (traitors.length <= 1) return { chooser: traitors[0] || null, shortlisters: traitors.slice(0, 1), nomMin: P, nomMax: P };
   const chooser = nextChooser(traitors), others = shuffle(traitors.filter(id => id !== chooser));
-  // 2 Traitors with 10+ left: both shortlist, the chooser too. Otherwise 1 or 2 of the others shortlist; the rest pick for cover.
-  const shortlisters = traitors.length === 2 && sh.ns === 2 ? [others[0], chooser] : others.slice(0, sh.ns);
-  return { chooser, shortlisters, nomMin: P, nomMax: P };
+  // 2 Traitors: with 10+ left both shortlist (the chooser too); otherwise the other one does.
+  // 3+ Traitors: every Traitor but the chooser shortlists, and they share the names one or two shortlisters used to write
+  // (2 lists' worth with 10+ left, 1 list below that), so the shortlist is the same size as before.
+  let shortlisters, quotaSlots;
+  if (traitors.length === 2){ shortlisters = sh.ns === 2 ? [others[0], chooser] : others.slice(0, 1); quotaSlots = shortlisters.map(() => P); }
+  else { quotaSlots = splitQuota(sh.ns * P, others.length); shortlisters = others.filter((_, i) => quotaSlots[i] > 0); quotaSlots = quotaSlots.filter(q => q > 0); }
+  // A double murder keeps its one or two lists: the shortlisters are split between them.
+  const groups = mode === "dmurder" ? Math.min(2, sh.ns, shortlisters.length) : 1;
+  const dmSlots = shortlisters.map((_, i) => (i % groups) + 1);
+  if (mode === "dmurder" && traitors.length > 2){
+    // Each list keeps the size one shortlister used to write (P), shared by the shortlisters on it.
+    [1, 2].slice(0, groups).forEach(g => { const idx = dmSlots.map((x, i) => x === g ? i : -1).filter(i => i >= 0), qs = splitQuota(P, idx.length); idx.forEach((i, k) => quotaSlots[i] = Math.max(1, qs[k])); });
+  }
+  const quota = {}, dmGroups = {};
+  shortlisters.forEach((id, i) => { quota[id] = quotaSlots[i]; if (mode === "dmurder") dmGroups[id] = dmSlots[i]; });
+  return { chooser, shortlisters, nomMin: P, nomMax: P, quota, quotaSlots, dmGroups, dmSlots: mode === "dmurder" ? dmSlots : null };
 }
+// Split a number of names as evenly as possible: 4 between 3 is 2, 1, 1.
+function splitQuota(total, n){ const out = []; for (let i = 0; i < n; i++) out.push(Math.floor(total / n) + (i < total % n ? 1 : 0)); return out; }
 // Opens the shortlisting for a night (or goes straight to the choice when there's nobody to shortlist).
 // Double-murder list names: a Traitor's own list, or (from the Secret Traitor) Shortlist 1 and 2.
-const dmListLabel = o => /^list\d$/.test(o) ? "Shortlist " + o.slice(4) : nameOf(o.split("#")[0]) + "'s shortlist" + (o.includes("#") ? " (again)" : "");
+const dmListLabel = o => /^list\d/.test(o) ? "Shortlist " + o.slice(4, 5) + (o.includes("#") ? " (again)" : "") : nameOf(o.split("#")[0]) + "'s shortlist" + (o.includes("#") ? " (again)" : "");
 function withShortlisting(t){
   const sec = secretActive();
   if (sec && t.traitors.includes(sec) && t.traitors.length > 1){
@@ -4290,7 +4308,7 @@ function withShortlisting(t){
   }
   const r = turretRoles(t.traitors, t.candidates, t.mode);
   // The confessional: the first Traitors in write the shortlist and the last one in chooses (filled in as they arrive).
-  if (confOn()) return { ...t, ...r, conf: true, ns: Math.max(1, r.shortlisters.length), shortlisters: [], chooser: null, arrived: t.arrived || [], autoIds: [], phase: "nominate", shortlist: [], attempt: 1, phaseAt: Date.now() };
+  if (confOn()) return { ...t, ...r, conf: true, ns: Math.max(1, r.shortlisters.length), shortlisters: [], chooser: null, quota: {}, dmGroups: {}, arrived: t.arrived || [], autoIds: [], phase: "nominate", shortlist: [], attempt: 1, phaseAt: Date.now() };
   const solo = !r.shortlisters.length;
   // Shortlists may repeat a name, so nobody is ever greyed out.
   return { ...t, ...r, phase: solo ? "vote" : "nominate", shortlist: solo ? t.candidates.slice() : [], attempt: 1, phaseAt: Date.now() };
@@ -4338,11 +4356,11 @@ async function resolveOffer(t, accepted){
 async function fanOut(t, force){
   if (isTrial() || !t) return;
   const progress = turretProgress(t);
-  const key = JSON.stringify([t.round, t.sub, t.mode, t.phase, t.attempt, t.shortlist, t.entries, t.victim, t.victims, t.lists, t.tie, progress, nominationsOf(t), t.chooser, t.shortlisters, t.conf ? confNotesFor(t, t.traitors, null) : 0]);
+  const key = JSON.stringify([t.round, t.sub, t.mode, t.phase, t.attempt, t.shortlist, t.entries, t.victim, t.victims, t.lists, t.tie, progress, nominationsOf(t), t.chooser, t.shortlisters, t.quota, t.conf ? confNotesFor(t, t.traitors, null) : 0]);
   if (!force && key === lastFanKey) return;
   lastFanKey = key;
   const view = { round: t.round, sealedAt: t.sealedAt || 0, special: t.special === "haunt" ? null : t.special || null, marked: t.marked || null, pvictim: t.pvictim || null, dm: t.dm || null, lists: t.lists || null, victims: t.victims || null, noMurder: !!t.noMurder, traitors: t.traitors, sub: t.sub || 0, chooser: t.chooser || null, shortlisters: t.shortlisters || null, nomMin: t.nomMin || 1, nomMax: t.nomMax || 2, taken: nominationsOf(t), optional: !!t.optional, declined: t.declined || null, accepted: !!t.accepted, refused: !!t.refused, mode: t.mode || "murder", task: t.task || null, failed: !!t.failed, phase: t.phase, attempt: t.attempt || 1, candidates: t.candidates, shortlist: t.shortlist, entries: t.entries || null, victim: t.victim, alsoMurder: !!t.alsoMurder, murder: t.murder || null, tie: t.tie, firstTie: t.firstTie || null, randomPick: !!t.randomPick, progress };
-  await Promise.all(t.traitors.map(id => { const v = secretView(view, t, id); if (t.conf) v.notes = confNotesFor(t, v.traitors, id); return db.doc("turret/"+id).set(v); }));
+  await Promise.all(t.traitors.map(id => { const v = secretView(view, t, id); if (t.conf) v.notes = confNotesFor(t, v.traitors, id); withMyQuota(v, t, id); return db.doc("turret/"+id).set(v); }));
 }
 
 /* ----- recruitment ----- */
@@ -4736,6 +4754,11 @@ async function closeNominations(t){
       const half = Math.ceil(noms.length / 2);
       lists = { list1: noms.slice(0, half), list2: noms.slice(half) };
       if (!lists.list2.length) lists.list2 = lists.list1.slice();
+    } else if (t.dmGroups && Object.keys(t.dmGroups).length && shortlistersOf(t).length > 2){
+      // 3+ shortlisters: each wrote part of list 1 or list 2.
+      shortlistersOf(t).forEach(id => { const p = P[id]; if (!pickFor(t, p)) return; const k = "list" + (t.dmGroups[id] || 1);
+        lists[k] = [...new Set((lists[k] || []).concat((p.noms || []).filter(n => t.candidates.includes(n))))]; });
+      Object.keys(lists).forEach(k => { if (!lists[k].length) delete lists[k]; });
     } else shortlistersOf(t).forEach(id => { const p = P[id]; if (pickFor(t, p) && (p.noms || []).length) lists[id] = p.noms.filter(n => t.candidates.includes(n)); });
     if (!Object.keys(lists).length){ toast("Waiting for the shortlists"); return; }
     if (Object.keys(lists).length === 1){ const k0 = Object.keys(lists)[0]; lists[k0 + "#2"] = lists[k0].slice(); }
@@ -5726,7 +5749,7 @@ async function turretAutomation(){
           const p = BP[id];
           if (pickFor(t, p) && p.noms && p.noms.length) return;
           const taken = TWO_STEP_MODES.includes(t.mode) && t.special !== "deathlist" ? [] : nominationsOf(t), pool = shuffle(t.candidates.filter(c => !taken.includes(c)));
-          const lo = t.nomMin || 1, hi = t.nomMax || 2, n = lo + Math.floor(Math.random() * (hi - lo + 1));
+          const lo = (t.quota && t.quota[id]) || t.nomMin || 1, hi = (t.quota && t.quota[id]) || t.nomMax || 2, n = lo + Math.floor(Math.random() * (hi - lo + 1));
           if (pool.length) setBotPick("tpicks", id, { round: t.round, sub, noms: t.mode === "cull" ? pool.slice(0, n) : brainMurderPick(id, pool, n), vote: null });
         });
         else if (t.mode === "dmurder") dmBotVotes(t, sub);
@@ -7667,6 +7690,7 @@ function renderNight(force){
       : !!(msv && (msv.targets || []).length);
     const target = J.t && J.t.mode === "recruit" ? "recruited" : "murdered";
     let step = 1, html2 = "", q = "", list = [], groups = null, kind = "", count = shape.P, waitShort = false;
+    if (J.shortlister && J.t && J.t.myQuota && !J.t.secretMe) count = J.t.myQuota;   // this Traitor's share of the shortlist
     if (J.shortlister && J.t && J.t.secretMe && J.t.mode === "dmurder") count = J.t.nomMax || 2 * shape.P;   // both shortlists
     const confOne = !!confTonight();   // in the confessional the shield vote is for one player
     if (!step1Done){
@@ -7801,7 +7825,7 @@ $("nightStage").addEventListener("click", e => {
     const v = b.dataset.nsel, kind = $("nightStage").dataset.kind, sv = nightSv(); if (!sv) return;
     const shape = sv.shape || {}, J = nightJobs(sv);
     if (kind === "noms" || kind === "shield"){
-      const lim = kind === "shield" && confTonight() ? 1 : shape.P || 1;
+      const lim = kind === "shield" && confTonight() ? 1 : kind === "noms" && J.t && J.t.myQuota && !J.t.secretMe ? J.t.myQuota : shape.P || 1;
       nightSel = nightSel.includes(v) ? nightSel.filter(x => x !== v) : nightSel.concat([v]).slice(-lim);
     } else if (v.split("|").length === 3){
       // Groups: one from each, and never the same person twice.
@@ -7941,10 +7965,18 @@ async function confManage(){
   let arrived = (t.arrived || []).slice(), changed = false;
   t.traitors.forEach(id => { if (!arrived.includes(id) && (present.includes(id) || visitedTonight(id))){ arrived.push(id); changed = true; } });
   let shortlisters = (t.shortlisters || []).slice(), chooser = t.chooser || null, autoIds = (t.autoIds || []).slice();
+  const quota = { ...(t.quota || {}) }, dmGroups = { ...(t.dmGroups || {}) };
   const allIn = living.every(id => visitedTonight(id));
   if (allIn && t.traitors.some(id => !autoIds.includes(id))){ autoIds = t.traitors.slice(); changed = true; }   // everyone's been in and the Turret isn't done: finish it for them
   if (t.phase === "nominate" && (t.ns || 0) > shortlisters.length){
-    for (const id of (allIn ? t.traitors : arrived)){ if (shortlisters.length >= t.ns) break; if (avail(id) && !shortlisters.includes(id) && id !== t.secret){ shortlisters.push(id); changed = true; } }
+    for (const id of (allIn ? t.traitors : arrived)){
+      if (shortlisters.length >= t.ns) break;
+      if (avail(id) && !shortlisters.includes(id) && id !== t.secret){
+        const slot = shortlisters.length; shortlisters.push(id); changed = true;
+        if (t.quotaSlots && t.quotaSlots[slot]) quota[id] = t.quotaSlots[slot];
+        if (t.dmSlots && t.dmSlots[slot]) dmGroups[id] = t.dmSlots[slot];
+      }
+    }
   }
   if (!chooser && t.phase !== "decide"){
     const pool = (allIn ? t.traitors : arrived).filter(id => id !== t.secret);
@@ -7953,7 +7985,7 @@ async function confManage(){
       if (last && (avail(last) || allIn)){ chooser = last; changed = true; }
     }
   }
-  if (changed) await setTurret({ ...t, arrived, shortlisters, chooser, autoIds });
+  if (changed) await setTurret({ ...t, arrived, shortlisters, chooser, autoIds, quota, dmGroups });
 }
 
 /* players' phones: the PIN, and where to go */
