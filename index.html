@@ -7657,6 +7657,12 @@ function renderNight(force){
         : J.traitor ? "This one is cover and doesn't count. Pick any."
         : confTonight() ? "Who should be protected tonight? Choose one player for the shield."
         : "Who should be protected tonight? Your votes go to the shield.";
+      // The confessional: tell a Traitor what the Faithful are doing on this same screen.
+      if (confOne && J.traitor){
+        if (J.shortlister) q += " Meanwhile, the Faithful are voting for 1 person to receive a shield.";
+        else if (!J.cull && !(J.t && J.t.secretOther)) q = "This is what the Faithful see: they're voting for 1 person to receive a shield. Your vote here doesn't count.";
+        else q += " The Faithful are voting for 1 person to receive a shield.";
+      }
     } else {
       step = 2; count = shape.pick;
       const step2Done = J.chooser
@@ -7700,6 +7706,7 @@ function renderNight(force){
           : shape.pick === 2 ? "Which two are most likely Traitors? One from each group." : "Which of these is most likely a Traitor?";
       }
     }
+    if (confOne && J.traitor && step === 2 && q) q += " Meanwhile, the Faithful are voting for who they think a Traitor is.";
     confNightStep = step; confNightWaiting = waitShort;
     const selKey = [sv.round, step, kind, J.t ? J.t.phase + (J.t.attempt || 1) : ""].join("|");
     if (selKey !== nightSelKey){ nightSelKey = selKey; nightSel = []; }
