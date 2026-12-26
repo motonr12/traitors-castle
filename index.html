@@ -6305,9 +6305,9 @@ function renderMurderWall(wall){
     const finalIds = m.final ? m.final.safe.concat(m.final.victims || (m.final.victim ? [m.final.victim] : [])) : [];
     const isLastFinal = finalIds.length && id === finalIds[finalIds.length - 1];
     const f = TSPEED();
-    card.style.animationDelay = ((isLastFinal && !murdered ? k++ * 0.8 + 1.6 : k++ * 0.8) * f) + "s";
-    if (isLastFinal && !murdered) card.style.animationDuration = (4.5 * f) + "s";
-    else if (f !== 1) card.style.animationDuration = ((murdered ? 4.5 : 3) * f) + "s";
+    // Every safe portrait fades in at the same pace, the last one too, so a shield save isn't hinted at.
+    card.style.animationDelay = (k++ * 0.8 * f) + "s";
+    if (f !== 1) card.style.animationDuration = ((murdered ? 4.5 : 3) * f) + "s";
     const frame = document.createElement("div"); frame.className = "portrait";
     const canvas = document.createElement("div"); canvas.className = "canvas";
     if (p.photo && /^data:image\/jpeg;base64,/.test(p.photo)){ const img = document.createElement("img"); img.src = p.photo; img.alt = "Portrait of " + (p.name || "a player"); canvas.appendChild(img); }
@@ -6331,7 +6331,7 @@ const finalSeenAt = {};
 function finalFadeMs(m){
   if (m.deathList || m.markedList) return 2200 * TSPEED();
   const count = m.final.safe.length + (m.final.victims ? m.final.victims.length : m.final.victim ? 1 : 0);
-  return ((count - 1) * 800 + (m.final.victim ? 4500 : 1600 + 4500)) * TSPEED() + 300;
+  return ((count - 1) * 800 + (m.final.victim ? 4500 : 3000)) * TSPEED() + 300;
 }
 function finalFadeDone(m){
   if (m.stage !== "done" || !m.final) return true;
