@@ -8081,9 +8081,9 @@ function renderConfDevice(stage){
     const traitor = ownRole() === "traitor", tv = traitor ? myTurretView() : null, notes = tv && tv.notes ? tv.notes : [];
     const recOn = confSetting().record && !v.recDone && req.ok;
     const ready = left === 0 && req.ok && !confRec;
-    key = ["visit", v.player, left, req.ok, req.why, traitor, JSON.stringify(notes), recOn, !!confRec, confRec && confRec.state, v.recDone].join("|");
+    key = ["visit", v.player, left > 0, req.ok, req.why, traitor, JSON.stringify(notes), recOn, !!confRec, confRec && confRec.state, v.recDone].join("|");
     html = `<div class="conf-strip"><span class="kicker">The confessional · ${escapeHtml(nameOf(v.player))}</span>
-        <button class="btn solid" type="button" data-conf="done" ${ready ? "" : "disabled"}>${left ? `Done in ${left}s` : !req.ok ? "Not yet" : "I'm done"}</button></div>
+        <button class="btn solid" type="button" data-conf="done" ${ready ? "" : "disabled"}>${left ? `Done in <span data-ctick="visit">${left}</span>s` : !req.ok ? "Not yet" : "I'm done"}</button></div>
       ${!req.ok ? `<p class="muted" style="margin:0">${escapeHtml(req.why)}</p>` : left ? `<p class="muted" style="margin:0">Take your time. Everyone stays at least 30 seconds.</p>` : ""}
       ${traitor && tv ? `<div class="conf-notes"><span class="kicker">Notes between the Traitors</span>
         ${notes.length ? notes.map(n => `<p style="margin:0"><b>${escapeHtml(n.from === v.player ? "You" : nameOf(n.from))}:</b> ${escapeHtml(n.text)}</p>`).join("") : `<p class="muted" style="margin:0">No notes yet tonight.</p>`}
@@ -8092,9 +8092,15 @@ function renderConfDevice(stage){
       <div class="acts"><button class="link" type="button" data-conf="lock">Lock without finishing</button></div>`;
   }
   stage.hidden = false;
-  if (key === confKey && stage.dataset.mode === "device") return;
+  if (key === confKey && stage.dataset.mode === "device"){ confTicks(stage); return; }
   confKey = key; stage.dataset.mode = "device"; stage.innerHTML = html;
   if (confRec && confRec.stream){ const vid = stage.querySelector("video.conf-live"); if (vid && vid.srcObject !== confRec.stream){ vid.srcObject = confRec.stream; vid.play().catch(()=>{}); } }
+}
+// The countdowns change every second; update the numbers in place so the camera preview and typing aren't disturbed.
+function confTicks(stage){
+  const set = (k, n) => { const el = stage.querySelector(`[data-ctick="${k}"]`); if (el && el.textContent !== String(n)) el.textContent = n; };
+  if (confVisit) set("visit", Math.max(0, Math.ceil((confVisit.start + CONF_MIN_MS - Date.now()) / 1000)));
+  if (confRec && confRec.started) set("rec", Math.max(0, Math.ceil((confRec.started + CONF_REC_MS - Date.now()) / 1000)));
 }
 async function confUnlock(){
   const p = confTonight(), id = confPinFor; if (!p || !id || confPinDigits.length !== 4) return;
@@ -8195,7 +8201,7 @@ function confRecHtml(v){
   const q = confPrompt(v);
   if (confRec && confRec.state === "recording"){
     const left = Math.max(0, Math.ceil((confRec.started + CONF_REC_MS - Date.now()) / 1000));
-    return `<div class="conf-rec"><span class="kicker">Recording · ${left}s</span><p style="margin:0">${escapeHtml(q)}</p><video class="conf-live" muted playsinline></video>
+    return `<div class="conf-rec"><span class="kicker">Recording · <span data-ctick="rec">${left}</span>s</span><p style="margin:0">${escapeHtml(q)}</p><video class="conf-live" muted playsinline></video>
       <div class="acts"><button class="btn danger" type="button" data-conf="rec-stop">Stop recording</button></div></div>`;
   }
   if (confRec && confRec.state === "starting") return `<div class="conf-rec"><span class="kicker">Camera</span><p class="muted" style="margin:0">Starting the camera…</p></div>`;
