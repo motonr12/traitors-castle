@@ -376,6 +376,7 @@ body.shake #svShieldOverlay .betrayal-card{animation:betrayal-shake .8s cubic-be
 .night-stage .choices.list1{grid-template-columns:1fr}
 .night-stage .grp{font-family:var(--font-display);letter-spacing:.14em;font-size:.78rem;color:var(--brass);margin:6px 0 -4px;text-align:left}
 .night-stage .choice.ghost{opacity:.45}
+.night-stage .cull-title{font-size:clamp(1.9rem,6vw,2.6rem);color:#e9a59f}
 .conf-stage .conf-strip{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;width:100%}
 .conf-stage .conf-who{display:flex;flex-direction:column;align-items:center;gap:8px}.conf-stage .conf-who img,.conf-stage .conf-who .ph{width:72px;height:96px;object-fit:cover}
 .conf-stage .conf-dots{display:flex;gap:12px;justify-content:center}.conf-stage .conf-dots i{width:16px;height:16px;border-radius:50%;border:1px solid var(--brass)}.conf-stage .conf-dots i.on{background:var(--brass)}
@@ -4791,7 +4792,7 @@ async function closeTurretVote(t){
   if (!max){ toast("No Traitor has voted yet"); return; }
   const leaders = Object.keys(counts).filter(k => counts[k] === max);
   if (leaders.length === 1) await setTurret({ ...t, phase:"chosen", phaseAt: Date.now(), victim: leaders[0], counts });
-  else if (att === 1) await setTurret({ ...t, phase:"vote", phaseAt: Date.now(), attempt: 2, shortlist: leaders, firstTie: leaders, counts });
+  else if (att === 1 && !(t.mode === "cull" && confOn())) await setTurret({ ...t, phase:"vote", phaseAt: Date.now(), attempt: 2, shortlist: leaders, firstTie: leaders, counts });
   else await setTurret({ ...t, phase:"chosen", phaseAt: Date.now(), victim: leaders[Math.floor(Math.random() * leaders.length)], randomPick: true, tie: leaders, counts });
 }
 /* ----- New special rounds (in the pool the special-round order is drawn from) -----
@@ -7633,7 +7634,33 @@ function renderNight(force){
       stage.dataset.kind = "";
       return;
     }
-    const step1Done = J.shortlister
+    const inConf = !!confTonight();
+    // The confessional, murder in plain sight: no voting for the Traitors, just the night and their task.
+    if (inConf && J.traitor && J.t && J.t.mode === "plain" && !(gameState().blindHost && J.t.phase === "task")){
+      confNightStep = 3;
+      const task = J.t.task && !J.t.failed ? J.t.task : null;
+      key = ["cplain", sv.round, task, J.t.failed, J.t.phase].join("|");
+      html = `<span class="kicker">The Turret is open · Murder in plain sight</span><h3>Tonight is a murder in plain sight</h3>
+        ${task ? `<div class="verdict role-traitor">${escapeHtml(task)}</div><p class="q" style="color:var(--parchment)">Work with your fellow Traitors to complete this task without getting caught. You have a time limit, but only the host knows how long. When it's done, tell the host privately and name your victim.</p>`
+          : J.t.failed ? `<p class="q">The task failed. Nobody will be murdered tonight. Keep a straight face at breakfast.</p>`
+          : `<p class="q">The host hasn't given you the task yet. It will appear here.</p>`}`;
+      stage.hidden = false; stage.dataset.kind = "";
+      if (key !== nightKey || force){ nightKey = key; stage.innerHTML = html; }
+      return;
+    }
+    // The confessional, the cull: what tonight is, then straight to the vote.
+    if (inConf && J.cull && confVisit && !confVisit.cullSeen){
+      confNightStep = 1;
+      key = ["ccull", sv.round].join("|");
+      html = `<span class="kicker">The Turret is open</span><h3 class="cull-title">Tonight is the cull</h3>
+        <p class="q" style="color:var(--parchment)">The Traitors must murder one of their own, and no shield can save them. If there's a tie, the Traitor to be culled is chosen at random from those tied.</p>
+        <div class="acts"><button class="btn solid" type="button" data-night="cull-next">Next</button></div>`;
+      stage.hidden = false; stage.dataset.kind = "";
+      if (key !== nightKey || force){ nightKey = key; stage.innerHTML = html; }
+      return;
+    }
+    const step1Done = inConf && J.cull ? true
+      : J.shortlister
       ? !!(J.pk && (J.pk.noms || []).length) || (J.t && !["nominate", "decide"].includes(J.t.phase))
       : !!(msv && (msv.targets || []).length);
     const target = J.t && J.t.mode === "recruit" ? "recruited" : "murdered";
@@ -7678,7 +7705,8 @@ function renderNight(force){
           // Second choice of a recruit-and-murder night: the murder, from the rest of the shortlist.
           kind = "choose2";
           const rest = murderOptions(J.t, J.pk.vote), entries = (J.t.entries || []).filter(id => rest.includes(id)), base = entries.length ? entries : rest;
-          for (let i = 0; i < Math.max(shape.L - 1, base.length); i++) if (base.length) list.push(base[i % base.length]);
+          if (inConf) list = [...new Set(base)];
+          else for (let i = 0; i < Math.max(shape.L - 1, base.length); i++) if (base.length) list.push(base[i % base.length]);
           q = `<b>${escapeHtml(nameOf(J.pk.vote))}</b> will join you. Now choose who will be murdered tonight.`;
         }
         else if (J.t.mode === "dmurder"){
@@ -7686,13 +7714,15 @@ function renderNight(force){
           q = "The shortlists. Choose one from each to be murdered tonight.";
         } else {
           const base = J.t.entries || J.t.shortlist || [];
-          for (let i = 0; i < Math.max(shape.L, base.length); i++) if (base.length) list.push(base[i % base.length]);
+          if (inConf) list = [...new Set(base)];
+          else for (let i = 0; i < Math.max(shape.L, base.length); i++) if (base.length) list.push(base[i % base.length]);
           q = J.t.alsoMurder ? "The shortlist. First, choose who will be recruited tonight. Next you'll choose the murder." : `The shortlist. Choose who will be ${target} tonight.`;
         }
       } else if (J.cull){
         kind = "cull";
         const base = (J.t.shortlist || []).filter(id => id !== me);
-        for (let i = 0; i < shape.L && base.length; i++) list.push(base[i % base.length]);
+        if (inConf) list = [...new Set(base)];
+        else for (let i = 0; i < shape.L && base.length; i++) list.push(base[i % base.length]);
         q = ((J.t.attempt || 1) > 1 ? "It's a tie, so vote again. " : "") + "The cull: which Traitor must go? You can't choose yourself. No shield can save them, and at breakfast everyone will learn they were a Traitor.";
       } else {
         kind = "poll";
@@ -7730,7 +7760,7 @@ function renderNight(force){
         : reported ? `<p class="muted" style="margin:0">Reported. The night closes in a moment.</p>` : ""}`;
     } else {
       const need = Math.min(count, groups ? groups.length : (kind === "noms" || kind === "shield" ? list.length : 1));
-      const title = `Step ${step} of 2 · Choose ${words[count] || count}`;
+      const title = inConf && J.cull ? "The cull · Choose one Traitor" : `Step ${step} of 2 · Choose ${words[count] || count}`;
       let body;
       if (waitShort) body = `<div class="choices list1">${Array.from({ length: shape.L }, () => `<button class="choice ghost" type="button" disabled aria-hidden="true"><span class="ph"></span><span>…</span></button>`).join("")}</div>`;
       else if (groups) body = groups.map((g, gi) => `<p class="grp">Group ${gi + 1}</p><div class="choices list1">${g.map((id, i) => btn(gi + "|" + i + "|" + id, id)).join("")}</div>`).join("");
@@ -7780,6 +7810,7 @@ $("nightStage").addEventListener("click", e => {
     renderNight(true); return;
   }
   if (e.target.closest("[data-night='submit']")) submitNight();
+  if (e.target.closest("[data-night='cull-next']") && confVisit){ confVisit.cullSeen = true; renderNight(true); return; }
   if (e.target.closest("[data-night='plain-done']") && nightSel.length) reportPlain(nightSel[0].split("|").pop());
   if (e.target.closest("[data-night='plain-fail']")) reportPlain(null);
   const sv0 = nightSv();
@@ -7898,6 +7929,9 @@ async function confManage(){
     const called = confSetting().order === "called", queue = called ? (p.order || []).filter(id => unvisited.includes(id)) : shuffle(unvisited);
     const next = called ? (queue.slice(0, 2).find(isBotId) || null) : queue.find(isBotId) || null;
     if (next){ confBotAt = now + 2500 * TSPEED(); await putCvisit(next, { round: p.round, game: p.game, done: true, at: now }); }
+  }
+  if (t.mode === "cull" && t.phase === "vote" && living.every(id => visitedTonight(id)) && t.traitors.some(id => !(t.autoIds || []).includes(id))){
+    await setTurret({ ...t, autoIds: t.traitors.slice() }); return;
   }
   // The Turret: the first Traitors in write the shortlist; the last Traitor in makes the choice.
   if (!t.conf || !["decide", "nominate", "vote"].includes(t.phase)) return;
