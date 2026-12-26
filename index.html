@@ -7401,14 +7401,17 @@ async function submitReviveVote(target){
   await saveMyGhost({ rvote: { game: r.game, round: r.round, target, at: Date.now() } });
   renderReviveVote(true);
 }
+function rvNextStarted(r){
+  return voteBusy() || turretOrMurderBusy() || fireLive(fireState()) || !!(chainState() && chainState().phase && chainState().phase !== "closed")
+    || (statsNow().events || []).some(e => (e.type === "vote" || e.type === "night") && (e.at || 0) > (r.closedAt || 0));
+}
 function renderReviveVote(force){
   const stage = $("rvoteStage"); if (!stage) return;
   const r = rvoteState(), me = myId();
   let html = "", key = "";
   // The result stays up until the next event begins (a vote, a night, the Safety Chain or the Fire Pit).
-  const nextStarted = () => voteBusy() || turretOrMurderBusy() || fireLive(fireState()) || !!(chainState() && chainState().phase && chainState().phase !== "closed")
-    || (statsNow().events || []).some(e => (e.type === "vote" || e.type === "night") && (e.at || 0) > (r.closedAt || 0));
-  const shownResult = r && !r.open && r.winner && r.game === svGame() && gameState().started && !nextStarted();
+  // The host's device marks it cleared, since the screen and phones can't see the game log.
+  const shownResult = r && !r.open && r.winner && !r.cleared && r.game === svGame() && gameState().started && !rvNextStarted(r);
   if (rvoteLive()){
     const cands = r.candidates || [], t = rvoteTally();
     if (isHostView() && !isPlayerView()){
@@ -7448,7 +7451,9 @@ const rvBotAt = {};
 async function rvBotAutomation(){
   // Every device re-checks, so the result clears on the screen and phones too once the next event begins.
   if (role !== "host" && !isTrial()){ renderReviveVote(false); return; }
-  const r = rvoteState(); if (!rvoteLive()) { renderReviveVote(false); return; }
+  const r = rvoteState();
+  if (r && !r.open && r.winner && !r.cleared && r.game === svGame() && rvNextStarted(r)){ await putRvote({ ...r, cleared: true }); }
+  if (!rvoteLive()) { renderReviveVote(false); return; }
   const cands = r.candidates || [], now = Date.now();
   const bots = isTrial() ? cands.filter(id => id !== TRIAL_ME) : liveBots().filter(id => cands.includes(id));
   for (const id of bots){
