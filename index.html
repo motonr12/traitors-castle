@@ -8374,14 +8374,14 @@ async function downloadAllConfClips(){
   confZipBusy = true; toast("Preparing the confessions…");
   try {
     const clips = R.clips.slice().sort((a, b) => a.at - b.at), files = [];
-    const rows = [["file", "player", "role", "night", "question", "recorded at"]];
+    const lines = [];
     clips.forEach((c, i) => {
       const ext = /mp4/.test(c.mime || "") ? "mp4" : "webm";
       const name = `${String(i + 1).padStart(3, "0")}-night${c.round}-${String(c.name).replace(/[^\w-]+/g, "_")}.${ext}`;
       files.push({ name, blob: c.blob });
-      rows.push([name, c.name, c.role === "traitor" ? "Traitor" : "Faithful", c.round, c.prompt || "", new Date(c.at).toLocaleString()]);
+      lines.push(`${name}\n  ${c.name} · ${c.role === "traitor" ? "Traitor" : "Faithful"} · Night ${c.round} · recorded ${new Date(c.at).toLocaleString()}\n  Asked: ${c.prompt || "-"}`);
     });
-    files.push({ name: "confessions.csv", blob: new Blob([csvText(rows)], { type: "text/csv" }) });
+    files.push({ name: "confessions.txt", blob: new Blob(["THE TRAITORS · CONFESSIONS\n\n" + lines.join("\n\n") + "\n"], { type: "text/plain" }) });
     saveBlob(await makeZip(files), `confessions-${dateStamp(clips[0].at)}.zip`);
   } catch(_){ toast("The confessions couldn't be packed. Try downloading them one at a time."); }
   confZipBusy = false;
@@ -8445,9 +8445,9 @@ function timelineRows(){
   const N = id => id === GHOSTS_ID ? "The Ghosts" : nameOf(id), Ns = ids => (ids || []).map(N).join(", ");
   const el = t => { const x = Math.max(0, Math.round((t - start) / 1000)); return `${Math.floor(x / 3600)}:${String(Math.floor(x / 60) % 60).padStart(2, "0")}:${String(x % 60).padStart(2, "0")}`; };
   const desc = e => {
-    if (e.type === "cue") return ["Begins", e.what];
-    if (e.type === "clap") return ["CLAP", "Camera sync clap"];
-    if (e.type === "mark") return ["MARKED", "A moment the host marked"];
+    if (e.type === "cue") return [e.what, ""];
+    if (e.type === "clap") return ["CLAP (camera sync)", ""];
+    if (e.type === "mark") return ["★ MARKED MOMENT", ""];
     if (e.type === "vote"){ const o = e.outcome || {}, what = e.endgame ? "Endgame vote" : e.revote ? "Revote" : "Round Table vote";
       return ["Vote ended", o.type === "banish" ? `${what}: ${N(o.id)} banished (${o.votes} votes)` : o.type === "tie" ? `${what}: tie between ${Ns(o.ids)}` : o.type === "showdown" ? `${what}: showdown, ${Ns(o.ids)}` : o.type === "deadlock" ? `${what}: deadlock` : `${what}: no one banished`]; }
     if (e.type === "elim") return ["Out", `${N(e.id)} ${e.state}${e.role ? ` (${e.role})` : ""}`];
@@ -8465,12 +8465,16 @@ function timelineRows(){
 }
 function downloadTimeline(){
   if (!gameState().startedAt && !(statsNow().events || []).length){ toast("There's no game to export yet"); return; }
-  saveBlob(new Blob([csvText(timelineRows())], { type: "text/csv" }), `traitors-timeline-${dateStamp(+gameState().startedAt)}.csv`);
+  const rows = timelineRows().slice(1), start = +gameState().startedAt;
+  const w0 = Math.max(...rows.map(r => r[0].length)), w1 = Math.max(...rows.map(r => r[1].length));
+  const head = `THE TRAITORS · GAME TIMELINE\n${start ? new Date(start).toLocaleDateString(undefined, { weekday: "long", year: "numeric", month: "long", day: "numeric" }) : ""}\nClock time, then time since the game started.\n\n`;
+  const body = rows.map(r => `${r[0].padStart(w0)}   ${r[1].padStart(w1)}   ${r[3] ? `${r[2]}: ${r[3]}` : r[2]}`).join("\n");
+  saveBlob(new Blob([head + body + "\n"], { type: "text/plain" }), `traitors-timeline-${dateStamp(start)}.txt`);
 }
 function filmToolsHtml(){
   const on = !!gameState().started;
   return `<h3 style="font-size:1.1rem">Filming</h3>
-    <p class="muted" style="margin:0">Filming the game? Clap once on camera and tap Clap at the same moment, so the timeline lines up with your footage. Tap Mark a moment whenever something worth keeping happens. Download the timeline when the game's over, along with the confessions from the confessional's reel.</p>
+    <p class="muted" style="margin:0">Filming the game? Clap once on camera and tap Clap at the same moment, so the timeline lines up with your footage. Tap Mark a moment whenever something worth keeping happens. Download the timeline (a plain text file) when the game's over, along with the confessions from the confessional's reel.</p>
     <div class="acts"><button class="btn small" type="button" data-film="clap" ${on ? "" : "disabled"}>Clap</button><button class="btn small" type="button" data-film="mark" ${on ? "" : "disabled"}>Mark a moment</button><button class="btn small" type="button" data-film="timeline">Download the timeline</button></div>`;
 }
 function renderFilmTools(){ const el = $("filmTools"); if (!el) return; const h = filmToolsHtml(); if (el.dataset.h !== h){ el.dataset.h = h; el.innerHTML = h; } }
