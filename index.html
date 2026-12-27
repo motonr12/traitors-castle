@@ -160,6 +160,12 @@ button,input{font:inherit}
 .empty p{max-width:44ch;margin:8px auto 0}
 .bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;margin-top:24px}
 .panel{margin-top:48px;padding:24px;border:1px solid var(--brass-dim);background:var(--stone-2);display:flex;flex-direction:column;gap:16px}
+.ht-sec{border-top:1px solid var(--brass-dim);padding-top:14px}
+.ht-sec > summary{cursor:pointer;list-style:none;display:flex;align-items:center;justify-content:space-between;gap:12px;font-family:var(--font-display);font-size:1.1rem;letter-spacing:.06em;color:var(--brass);padding:2px 0}
+.ht-sec > summary::-webkit-details-marker{display:none}
+.ht-sec > summary::after{content:"\25BE";font-size:.9rem;transition:transform .2s}
+.ht-sec:not([open]) > summary::after{transform:rotate(-90deg)}
+.ht-sec[open] > summary{margin-bottom:14px}
 .panel h3{font-family:var(--font-display);font-weight:400;font-size:1.3rem;margin:0;letter-spacing:.06em;color:var(--brass)}
 .panel .row{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:16px}
 .confirm{display:flex;flex-direction:column;gap:6px;align-items:center;font-size:.9rem;text-align:center}
@@ -790,12 +796,15 @@ details.ghost-block > summary:focus-visible{outline:2px solid var(--parchment);o
     <section id="hostPanel" class="panel" hidden>
       <h3>Host's table</h3>
       <p class="muted" style="margin:0">Mark players as banished or murdered from each portrait. Change the entry codes here before your guests arrive.</p>
+      <details class="ht-sec" data-sec="portrait"><summary>Your host portrait</summary>
       <form id="hostCardForm" class="host-card-form" autocomplete="off">
         <div class="host-card-thumb" id="hostCardThumb"><span class="initials">?</span></div>
         <div class="field"><label for="hostCardName">Your name on the wall</label><input id="hostCardName" maxlength="28" placeholder="e.g. Your Host"></div>
         <div class="field"><label for="hostCardPhoto">Your portrait</label><input id="hostCardPhoto" type="file" accept="image/*"></div>
         <div class="host-card-acts"><button class="btn small" type="submit">Save host portrait</button><button class="link" type="button" id="hostCardRemove">Remove</button></div>
       </form>
+      </details>
+      <details class="ht-sec" data-sec="codes"><summary>Entry codes</summary>
       <form id="codesForm" class="row" autocomplete="off">
         <div class="field"><label for="hostCode">Host code</label><input id="hostCode" maxlength="24" required spellcheck="false"></div>
         <div class="field"><label for="playerCode">Player code</label><input id="playerCode" maxlength="24" required spellcheck="false"></div>
@@ -806,10 +815,15 @@ details.ghost-block > summary:focus-visible{outline:2px solid var(--parchment);o
         <div class="field"><label for="confCode">Confessional code</label><input id="confCode" maxlength="24" spellcheck="false" placeholder="For the confessional iPad or laptop"></div>
         <div style="display:flex;align-items:flex-end"><button class="btn" type="submit">Save codes</button></div>
       </form>
-      <div id="confSettings" class="conf-settings" style="display:flex;flex-direction:column;gap:12px;border-top:1px solid var(--brass-dim);padding-top:18px"></div>
-      <div id="filmTools" style="display:flex;flex-direction:column;gap:12px;border-top:1px solid var(--brass-dim);padding-top:18px"></div>
-      <form id="upcomingForm" class="upcoming-form" autocomplete="off" style="display:flex;flex-direction:column;gap:14px;border-top:1px solid var(--brass-dim);padding-top:18px">
-        <h3 style="font-size:1.1rem">Upcoming game</h3>
+      </details>
+      <details class="ht-sec" data-sec="conf"><summary>Confessional mode</summary>
+      <div id="confSettings" class="conf-settings" style="display:flex;flex-direction:column;gap:12px"></div>
+      </details>
+      <details class="ht-sec" data-sec="film"><summary>Filming</summary>
+      <div id="filmTools" style="display:flex;flex-direction:column;gap:12px"></div>
+      </details>
+      <details class="ht-sec" data-sec="upcoming"><summary>Upcoming game</summary>
+      <form id="upcomingForm" class="upcoming-form" autocomplete="off" style="display:flex;flex-direction:column;gap:14px">
         <p class="muted" style="margin:0">Set the date of the big game and an "Upcoming game" button appears on the castle's front page. It opens a teaser page with a countdown and your cryptic missives. Each missive stays sealed until its date, and the database won't hand it to anyone before then.</p>
         <div class="row" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:16px">
           <div class="field"><label for="upAt">Date and time</label><input id="upAt" type="datetime-local"></div>
@@ -825,12 +839,15 @@ details.ghost-block > summary:focus-visible{outline:2px solid var(--parchment);o
         </div>
         <p id="upMsg" class="muted" style="margin:0" role="status"></p>
       </form>
+      </details>
+      <details class="ht-sec" data-sec="reset"><summary>Reset the wall</summary>
       <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:center">
         <button class="btn small" type="button" id="resetStatusBtn">Bring everyone back</button>
         <span id="resetConfirm" hidden class="confirm" style="flex-direction:row;gap:8px">Clear every banishment and murder?
           <button class="btn small danger" type="button" id="resetYes">Yes, reset</button>
           <button class="link" type="button" id="resetNo">Cancel</button></span>
       </div>
+      </details>
     </section>
   </section>
 </div>
@@ -3105,7 +3122,7 @@ function renderWall(){
   renderPlainStage();
   renderChain(false);
   renderConfStage();
-  if (isHostView()){ renderConfSettings(); renderFilmTools(); }
+  if (isHostView()){ renderConfSettings(); renderFilmTools(); hostSections(); }
   const wall = $("wall");
   if (isConfDevice() && !confVisit){ wall.innerHTML = ""; applyScreenLayout(); return; }
   queueMicrotask(renderHostCorner);
@@ -8473,9 +8490,19 @@ function downloadTimeline(){
 }
 function filmToolsHtml(){
   const on = !!gameState().started;
-  return `<h3 style="font-size:1.1rem">Filming</h3>
-    <p class="muted" style="margin:0">Filming the game? Clap once on camera and tap Clap at the same moment, so the timeline lines up with your footage. Tap Mark a moment whenever something worth keeping happens. Download the timeline (a plain text file) when the game's over, along with the confessions from the confessional's reel.</p>
+  return `    <p class="muted" style="margin:0">Filming the game? Clap once on camera and tap Clap at the same moment, so the timeline lines up with your footage. Tap Mark a moment whenever something worth keeping happens. Download the timeline (a plain text file) when the game's over, along with the confessions from the confessional's reel.</p>
     <div class="acts"><button class="btn small" type="button" data-film="clap" ${on ? "" : "disabled"}>Clap</button><button class="btn small" type="button" data-film="mark" ${on ? "" : "disabled"}>Mark a moment</button><button class="btn small" type="button" data-film="timeline">Download the timeline</button></div>`;
+}
+// The host's table: each section folds away, remembered on this device. Upcoming game and confessional mode go once a game starts.
+function hostSections(){
+  const on = !!gameState().started;
+  document.querySelectorAll("#hostPanel .ht-sec").forEach(d => {
+    const k = d.dataset.sec;
+    if (!d.dataset.init){ d.dataset.init = "1"; d.open = store.get("traitors.hostsec." + k) === "1";
+      d.addEventListener("toggle", () => store.set("traitors.hostsec." + k, d.open ? "1" : "0")); }
+    const empty = ![...d.children].some(c => c.tagName !== "SUMMARY" && !c.hidden);
+    d.hidden = empty || ((k === "upcoming" || k === "conf") && on);
+  });
 }
 function renderFilmTools(){ const el = $("filmTools"); if (!el) return; const h = filmToolsHtml(); if (el.dataset.h !== h){ el.dataset.h = h; el.innerHTML = h; } }
 document.addEventListener("click", e => {
@@ -8490,8 +8517,7 @@ function renderConfSettings(){
   const s = confSetting(), code = isTrial() ? "" : (codes.confessional || "");
   const key = JSON.stringify([s, code, isTrial()]);
   if (el.dataset.key === key) return; el.dataset.key = key;
-  el.innerHTML = `<h3 style="font-size:1.1rem">Confessional mode</h3>
-    <p class="muted" style="margin:0">Instead of phones, players make their night choices on a confessional device, one at a time. Everyone visits every night for at least 30 seconds, so nobody can tell who the Traitors are.
+  el.innerHTML = `    <p class="muted" style="margin:0">Instead of phones, players make their night choices on a confessional device, one at a time. Everyone visits every night for at least 30 seconds, so nobody can tell who the Traitors are.
       ${isTrial() ? "In the trial, use the Confessional view above." : code ? `Sign the iPad or laptop in with the confessional code <b>${escapeHtml(code)}</b>. Two devices can share it.` : "Set a confessional code above, then sign the iPad or laptop in with it."}</p>
     <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="confOnBox" ${s.on ? "checked" : ""}> Use the confessional for the nights</label>
     <div class="field"><label for="confOrderSel">Order</label><select id="confOrderSel"><option value="free" ${s.order !== "called" ? "selected" : ""}>Free order: anyone goes in when it's free</option><option value="called" ${s.order === "called" ? "selected" : ""}>Called order: the community screen calls each player</option></select></div>
