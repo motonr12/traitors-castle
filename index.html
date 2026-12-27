@@ -5675,8 +5675,7 @@ async function svBotAutomation(){
       const n = confTonight() ? 1 : sv.twoStep ? (sv.shape || {}).P || 1 : 1, picks = brainShieldPick(id, opts, n);
       data = { round: sv.round, game: sv.game, targets: picks, target: picks[0] || null, at: now };
     } else {
-      const sh = sv.shape || { L: 3, pick: 1, groups: 1 }, L = nightRandomList(sv, id, sh.L);
-      const poll = sh.groups === 2 ? [L[Math.floor(Math.random() * L.length / 2)], L[L.length / 2 + Math.floor(Math.random() * L.length / 2)]] : [L[Math.floor(Math.random() * L.length)]];
+      const L = living.filter(x => x !== id), poll = [L[Math.floor(Math.random() * L.length)]];
       data = { ...cur, poll: poll.filter(Boolean), pollAt: now };
     }
     if (isTrial()) trialSvotes[id] = data;
@@ -7882,14 +7881,9 @@ function renderNight(force){
         q = ((J.t.attempt || 1) > 1 ? "It's a tie, so vote again. " : "") + "The cull: which Traitor must go? You can't choose yourself. No shield can save them, and at breakfast everyone will learn they were a Traitor.";
       } else {
         kind = "poll";
-        if (confOne){ list = livingIds().filter(id => id !== me); count = 1; }   // the confessional asks about everyone still in
-        else {
-        const all = nightRandomList(sv, me, shape.L);
-        if (shape.groups === 2){ const h = shape.L / 2; groups = [all.slice(0, h), all.slice(h)]; } else list = all;
-        }
-        q = confOne ? (J.traitor ? "This one is cover and doesn't count. Pick anyone." : "Who do you suspect? Choose the player you think is most likely a Traitor.")
-          : J.traitor ? `This one is cover and doesn't count. Pick any ${shape.pick === 2 ? "two, one from each group" : "one"}.`
-          : shape.pick === 2 ? "Which two are most likely Traitors? One from each group." : "Which of these is most likely a Traitor?";
+        // Phones and the confessional alike: one pick from everyone still in.
+        list = livingIds().filter(id => id !== me); count = 1;
+        q = J.traitor ? "This one is cover and doesn't count. Pick anyone." : "Who do you suspect? Choose the player you think is most likely a Traitor.";
       }
     }
     if (confOne && J.traitor && step === 2 && q) q += " Meanwhile, the Faithful are voting for who they think a Traitor is.";
