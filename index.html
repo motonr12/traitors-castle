@@ -4139,7 +4139,7 @@ function applyScreenLayout(){
   wall.hidden = staged; head.hidden = staged;
   renderHostCorner();
   renderPotCorner();
-  if (!screen){ wall.style.gridTemplateColumns = ""; wall.style.removeProperty("--fs"); return; }
+  if (!screen){ wall.style.gridTemplateColumns = ""; wall.style.removeProperty("--fs"); wall.querySelectorAll(".card").forEach(c => { c.style.gridRow = ""; c.style.gridColumn = ""; }); return; }
   if (staged) return;
   const n = murderActive() ? Math.max(1, murderState().total) : chainLive() ? Math.max(1, chainState().total) : wall.querySelectorAll(".card").length;
   if (!n){ wall.style.gridTemplateColumns = "1fr"; return; }
@@ -4165,8 +4165,24 @@ function applyScreenLayout(){
     if (!best || (fits && (!best.fits || w > best.w)) || (!fits && !best.fits && height < best.height)) best = { w, c, fits, height };
   }
   if (!best) best = { w: 30, c: n };
-  const w = Math.floor(best.w);
-  wall.style.gridTemplateColumns = `repeat(${best.c}, ${w}px)`;
+  // Spread the players evenly over the rows (12 on two rows = 6 and 6, not 8 and 4).
+  best.c = Math.ceil(n / Math.ceil(n / best.c));
+  const w = Math.floor(best.w), cards = [...wall.querySelectorAll(".card")];
+  const rows = Math.ceil(n / best.c), placed = !murderActive() && !chainLive() && rows > 1 && n % best.c && cards.length === n;
+  if (placed){
+    // Rows differ by one card at most (22 on three rows = 8, 7, 7), and the shorter rows sit centred.
+    // Half-width tracks let a row of 7 start half a card in from a row of 8.
+    const base = Math.floor(n / rows), extra = n % rows, t = (w - g) / 2;
+    wall.style.gridTemplateColumns = `repeat(${best.c * 2}, ${t.toFixed(2)}px)`;
+    let i = 0;
+    for (let r = 0; r < rows; r++){
+      const k = base + (r < extra ? 1 : 0), off = best.c - k;
+      for (let j = 0; j < k; j++, i++){ cards[i].style.gridRow = String(r + 1); cards[i].style.gridColumn = `${off + 1 + 2 * j} / span 2`; }
+    }
+  } else {
+    cards.forEach(c => { c.style.gridRow = ""; c.style.gridColumn = ""; });
+    wall.style.gridTemplateColumns = `repeat(${best.c}, ${w}px)`;
+  }
   wall.style.setProperty("--fs", fsOf(w).toFixed(1) + "px");
 }
 try { new ResizeObserver(() => applyScreenLayout()).observe(document.body); } catch(_){ window.addEventListener("resize", applyScreenLayout); }
