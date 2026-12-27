@@ -8998,25 +8998,48 @@ if (Object.values(FIREBASE_CONFIG).some(v => !v || v === "PASTE-HERE")){
     try {
       say("starting");
       const { initializeApp } = appMod;
-      const { initializeFirestore, doc, collection, getDoc, getDocs, setDoc, updateDoc, deleteDoc, onSnapshot } = fsMod;
+      const { initializeFirestore, doc, collection, getDoc, getDocs, setDoc, updateDoc, deleteDoc, onSnapshot, disableNetwork, enableNetwork } = fsMod;
       const { getAuth, signInAnonymously, onAuthStateChanged } = authMod;
       const app = initializeApp(FIREBASE_CONFIG);
       const fs = initializeFirestore(app, { ignoreUndefinedProperties: true, experimentalAutoDetectLongPolling: true });
       const auth = getAuth(app);
       // Same shape the game uses everywhere: doc(path) / collection(path) with get/set/update/delete/onSnapshot.
       const wrap = s => ({ id: s.id, exists: s.exists(), data: () => (s.exists() ? s.data() : undefined) });
+      // Live listeners that heal themselves. Phones drop their connection when the screen locks or the browser
+      // goes to the background, and a listener that hits an error stops for good. So: a listener that errors starts
+      // again; waking the page reconnects and re-reads everything; and the game's key documents are re-read every 30s.
+      const subs = new Set();
+      const listen = (path, kind, start, fetch, pack) => (next, err) => {
+        const s = { path, last: undefined, un: null, dead: false, tries: 0 };
+        const deliver = v => { s.tries = 0; const j = JSON.stringify(pack(v)); if (j === s.last) return; s.last = j; next(v); };
+        const go = () => { if (s.dead) return; try { s.un = start(deliver, e => { err && err(e); s.un = null; s.denied = e && e.code === "permission-denied";
+          if (!s.dead && s.tries < (s.denied ? 4 : 50)) setTimeout(go, Math.min(15000, 1000 * 2 ** s.tries++)); }); } catch(_){} };
+        s.refresh = async () => { if (s.dead) return; try { deliver(await fetch()); if (!s.un){ s.tries = 0; go(); } } catch(_){} };
+        go(); subs.add(s);
+        return () => { s.dead = true; subs.delete(s); s.un && s.un(); };
+      };
       const docRef = p => { const r = doc(fs, p); return {
         id: r.id, path: p,
         get: async () => wrap(await getDoc(r)),
         set: (d, opts) => opts ? setDoc(r, d, opts) : setDoc(r, d), update: d => updateDoc(r, d), delete: () => deleteDoc(r),
-        onSnapshot: (next, err) => onSnapshot(r, s => next(wrap(s)), e => err && err(e))
+        onSnapshot: listen(p, "doc", (ok, bad) => onSnapshot(r, x => ok(wrap(x)), bad), async () => wrap(await getDoc(r)), w => w.exists ? w.data() : null)
       }; };
-      const colRef = p => { const r = collection(fs, p); return {
+      const colRef = p => { const r = collection(fs, p); const pk = q => ({ docs: q.docs.map(wrap), size: q.size, empty: q.empty }); return {
         path: p, doc: id => docRef(p + "/" + id),
-        get: async () => { const q = await getDocs(r); return { docs: q.docs.map(wrap), size: q.size, empty: q.empty }; },
-        onSnapshot: (next, err) => onSnapshot(r, q => next({ docs: q.docs.map(wrap), size: q.size, empty: q.empty }), e => err && err(e))
+        get: async () => pk(await getDocs(r)),
+        onSnapshot: listen(p, "col", (ok, bad) => onSnapshot(r, q => ok(pk(q)), bad), async () => pk(await getDocs(r)), v => v.docs.map(d => [d.id, d.data()]))
       }; };
-      const db = { doc: docRef, collection: colRef };
+      let waking = false;
+      const wake = async () => {
+        if (waking) return; waking = true;
+        try { await disableNetwork(fs); await enableNetwork(fs); } catch(_){}
+        await Promise.all([...subs].map(s => s.refresh())); waking = false;
+      };
+      document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") wake(); });
+      addEventListener("online", wake); addEventListener("pageshow", e => { if (e.persisted) wake(); });
+      const KEY = /^(game\/(vote|murder|state|firepit)|turret\/[^/]+)$/;
+      setInterval(() => { if (document.visibilityState === "visible") subs.forEach(s => { if (KEY.test(s.path)) s.refresh(); }); }, 30000);
+      const db = { doc: docRef, collection: colRef, wake };
       let fired = false;
       const finish = extra => { if (!fired){ fired = true; done(extra); } };
       say("signing-in");
