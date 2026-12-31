@@ -4133,7 +4133,7 @@ $("voteStage").addEventListener("click", e => {
     startVote({ candidates: v.outcome.ids, voters: livingIds().filter(id => !v.outcome.ids.includes(id)), showdown: true, special: "showdown", immuneCarry: v.immune || v.immuneCarry || null });
   else if (a === "force") forceReveal();
   else if (a === "close") putVote({ ...v, endsAt: Date.now() - GRACE_MS }).catch(()=> toast("Voting couldn't be closed. Try again."));
-  else if (a === "dismiss") putVote({ ...v, phase:"closed" }).then(() => settleBetrayal(true)).then(() => { if (!v.endgame) startBreak(""); }).catch(()=> toast("The vote couldn't be closed. Try again."));
+  else if (a === "dismiss") putVote({ ...v, phase:"closed" }).then(() => settleBetrayal(true)).catch(()=> toast("The vote couldn't be closed. Try again."));
 });
 setInterval(() => { renderVote(false); hostAutomation(); }, 250);
 
@@ -7234,7 +7234,7 @@ function chainBanner(){
 setInterval(() => { chainAutomation(); }, 300);
 
 /* ---------- Break timer ---------- */
-// After each banishment and each murder, a 5-minute countdown sits at the top of every
+// Only before a banishment: after each breakfast, a 5-minute countdown to the Round Table sits at the top of every
 // phone, the host's page and the community screen. It lives in game/break.
 const BREAK_MS = 5 * 60000, BREAK_LINGER_MS = 60000;
 let liveBreak = null;
