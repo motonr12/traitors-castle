@@ -316,6 +316,16 @@ body.shake .wrap, body.shake #betrayalOverlay .betrayal-card{animation:betrayal-
 .svote-stage .kicker{color:#c3d3da}
 #svShieldOverlay{position:fixed;inset:0;z-index:58;display:flex;align-items:center;justify-content:center;padding:16px;background:radial-gradient(ellipse at center,rgba(40,60,70,.9),rgba(3,5,6,.97))}
 #svShieldOverlay[hidden]{display:none}
+#roleRevealOverlay{position:fixed;inset:0;z-index:60;display:flex;align-items:center;justify-content:center;padding:16px;background:radial-gradient(ellipse at center,rgba(30,26,18,.94),rgba(3,4,5,.98))}
+#roleRevealOverlay[hidden]{display:none}
+.rr-card{border-color:var(--brass-dim);background:linear-gradient(180deg,#1b1914,#0d0c0a);box-shadow:0 0 60px -12px rgba(201,164,92,.45)}
+.rr-card.traitor{border-color:#9c2b2b;background:linear-gradient(180deg,#241312,#140b0a);box-shadow:0 0 60px -10px rgba(180,30,30,.6)}
+.rr-card .role-word{font-size:clamp(2.2rem,9vw,3.2rem)}
+.rr-allies{display:flex;flex-wrap:wrap;justify-content:center;gap:14px;margin:4px 0}
+.rr-allies figure{margin:0;display:flex;flex-direction:column;align-items:center;gap:6px;width:92px}
+.rr-allies img,.rr-allies .ph{width:76px;height:96px;object-fit:cover;border:2px solid #b8913f;display:block;background:#2a1a18}
+.rr-allies figcaption{font-family:var(--font-display);letter-spacing:.06em;font-size:.95rem}
+body.shake #roleRevealOverlay .betrayal-card{animation:betrayal-shake .8s cubic-bezier(.36,.07,.19,.97) both}
 body.shake #svShieldOverlay .betrayal-card{animation:betrayal-shake .8s cubic-bezier(.36,.07,.19,.97) both}
 /* Player profiles: the join dropdown, the records pages, the end-of-game card */
 .prof-dd{border:1px solid var(--brass-dim);background:var(--stone-2);margin-top:-12px}
@@ -612,6 +622,9 @@ details.ghost-block > summary:focus-visible{outline:2px solid var(--parchment);o
     </div>
   </div>
   <button id="backToHost" class="btn small solid" type="button" data-act="as-host" hidden>Back to host screen</button>
+  <div id="roleRevealOverlay" hidden role="alertdialog" aria-modal="true" aria-labelledby="roleRevealTitle">
+    <div class="betrayal-card rr-card" id="roleRevealCard"></div>
+  </div>
   <div id="svShieldOverlay" hidden role="alertdialog" aria-modal="true" aria-labelledby="svShieldTitle">
     <div class="betrayal-card" id="svShieldCard"></div>
   </div>
@@ -5697,6 +5710,52 @@ setInterval(svBotAutomation, 1000);
 // The winner's private pop-up, shown as breakfast starts.
 let svShieldStage = 0, svShieldShownKey = null;
 function svShieldKey(p){ return "traitors.svshield." + p.voteShield.game + "." + myId() + "." + p.voteShield.round; }
+/* ---------- the role reveal at the start of a game ---------- */
+// Every player's phone covers itself with "press to reveal". The cover looks the same for everyone; the role and,
+// for a Traitor, who the other Traitors are, show only after the press. Closed once, it stays closed for that game.
+let rrStage = 0, rrShownKey = null;
+const rrKey = () => `traitors.roleSeen.${svGame()}.${isTrial() ? TRIAL_ME : me}`;
+function renderRoleReveal(){
+  const ov = $("roleRevealOverlay"), card = $("roleRevealCard");
+  const r = isPlayerView() && !isScreenView() && !isConfDevice() && gameState().started ? ownRole() : null;
+  const show = !!r && !ownRecruited() && !ownRevived() && store.get(rrKey()) !== "1";
+  if (!show){ if (!ov.hidden || card.innerHTML) card.innerHTML = ""; ov.hidden = true; rrShownKey = null; rrStage = 0; return; }
+  const k = rrKey() + "|" + rrStage + "|" + r + "|" + allyIds().join(",") + "|" + (amSecret() ? 1 : 0);
+  if (k === rrShownKey && !ov.hidden) return;
+  const first = ov.hidden; rrShownKey = k; ov.hidden = false;
+  const tr = r === "traitor";
+  card.classList.toggle("traitor", rrStage === 1 && tr);
+  if (rrStage === 0){
+    card.innerHTML = `<span class="kicker">The game has begun</span>
+      <h3 id="roleRevealTitle">Your role has been chosen</h3>
+      <p style="margin:0">Make sure nobody can see your screen, then press to reveal your role.</p>
+      <div class="acts" style="justify-content:center"><button class="btn solid" type="button" data-rr="reveal">Press to reveal</button></div>`;
+  } else {
+    const allies = allyIds();
+    const traitorText = amSecret()
+      ? `<p style="margin:0">You are the <b>Secret Traitor</b>. Nobody knows, not even the other Traitors, and you don't know who they are.</p>`
+      : allies.length
+        ? `<p style="margin:0">Your fellow ${allies.length > 1 ? "Traitors are" : "Traitor is"}:</p>
+           <div class="rr-allies">${allies.map(id => `<figure>${portraitThumb(id)}<figcaption>${escapeHtml(nameOf(id))}</figcaption></figure>`).join("")}</div>
+           <p class="muted" style="margin:0;font-size:.9rem">Keep it hidden. Blend in with the Faithful and survive to the end.${knowsSecretOut() ? " There is also a Secret Traitor among the players. You don't know who they are." : ""}</p>`
+        : `<p style="margin:0">You are the only Traitor. Keep it hidden and survive to the end.</p>`;
+    card.innerHTML = `<span class="kicker">You are</span>
+      <span class="role-word ${tr ? "traitor" : "faithful"}" id="roleRevealTitle">${tr ? "A Traitor" : "Faithful"}</span>
+      ${tr ? traitorText : `<p style="margin:0">Find the Traitors and banish them before they pick you off.</p>`}
+      <p class="muted" style="margin:0;font-size:.85rem">You can see your role again any time at the top of your screen.</p>
+      <div class="acts" style="justify-content:center"><button class="btn solid" type="button" data-rr="close">Close</button></div>`;
+  }
+  if (first){
+    try { navigator.vibrate && navigator.vibrate([120, 60, 180]); } catch(_){}
+  }
+}
+$("roleRevealOverlay").addEventListener("click", e => {
+  const a = e.target.closest("[data-rr]")?.dataset.rr; if (!a) return;
+  if (a === "reveal"){ rrStage = 1; renderRoleReveal(); }
+  else if (a === "close"){ store.set(rrKey(), "1"); revealed = false; rrStage = 0; renderRoleReveal(); renderWall(); }
+});
+setInterval(renderRoleReveal, 500);
+
 function renderSvShieldOverlay(){
   const ov = $("svShieldOverlay");
   const p = isPlayerView() && !isScreenView() && gameState().started ? myPowerView() : null, m = murderState();
