@@ -4385,7 +4385,9 @@ async function setTurret(t){
   if (t.phase === "closed" && t.declined) await db.doc("turret/"+t.declined).set({ round: t.round, phase:"closed" });
 }
 async function decideMode(t, mode){
-  await setTurret(withShortlisting({ ...t, mode }));
+  // The Traitors chose to murder: the publicly shielded come off the list.
+  const ps = t.pshielded || [], keep = mode === "murder" ? (t.candidates || []).filter(id => !ps.includes(id)) : null;
+  await setTurret(withShortlisting({ ...t, mode, ...(keep && keep.length ? { candidates: keep } : {}) }));
 }
 async function resolveOffer(t, accepted){
   if (accepted){ await setTurret({ ...t, phase:"chosen", accepted: true, phaseAt: Date.now() }); blindToast(nameOf(t.victim) + " accepted the offer"); }
@@ -4773,15 +4775,16 @@ async function startTurret(){
   }
   if (!traitors.length){ blindToast("There are no Traitors left in the game", "The Turret can't be used right now"); return; }
   if (!candidates.length){ toast("There are no Faithful left to murder"); return; }
-  candidates = notShielded(candidates);
   const rule = recruitRule();
+  // A challenge shield stops a murder, not a recruitment: on recruit nights the shielded stay on the list.
+  if (rule !== "forced" && rule !== "optional") candidates = notShielded(candidates);
   const mode = rule === "forced" ? "recruit" : rule === "optional" ? "pending" : "murder";
   if (mode !== "murder") await endSecret(null, "recruit").catch(()=>{});   // a recruitment brings the Traitors together
   trialPicks = {};
   try {
     // With 10 or fewer players left, a recruit night also has a murder. The new recruit has no say in it.
     const alsoMurder = mode === "recruit" && living.length <= 10;
-    const base = { round: (turretState()?.round || 0) + 1, mode, alsoMurder, optional: rule === "optional", phase:"decide", phaseAt: Date.now(), traitors, candidates, shortlist: [], victim: null, murder: null, tie: null };
+    const base = { pshielded: publicShieldIds(), round: (turretState()?.round || 0) + 1, mode, alsoMurder, optional: rule === "optional", phase:"decide", phaseAt: Date.now(), traitors, candidates, shortlist: [], victim: null, murder: null, tie: null };
     await setTurret(mode === "pending" ? base : withShortlisting(base));
     if (blindHost()) toast("The Traitors have been summoned to the Turret"); else toast(mode === "recruit" ? (traitors.length > 1 ? "Night 1: the Traitors must recruit tonight" : alsoMurder ? "Only one Traitor is left: tonight they recruit and murder" : "Only one Traitor is left, so they must recruit tonight")
       : mode === "pending" ? "The Traitors may choose to murder or recruit tonight"
@@ -4958,8 +4961,12 @@ function secretNews(){
 const secretNewsKey = () => "traitors.secretNews." + (gameState().startedAt || 0) + "." + myId();
 // Recruit-and-murder nights: the murder comes from the rest of the shortlist (any other Faithful if it's empty).
 function murderOptions(t, recruit){
-  const rest = [...new Set(t.shortlist || [])].filter(id => id !== recruit && livingIds().includes(id));
-  return rest.length ? rest : (t.candidates || []).filter(id => id !== recruit && livingIds().includes(id));
+  // The murder on a recruit night: never the recruit, and never anyone with a challenge shield.
+  const ps = t.pshielded || [], ok = id => id !== recruit && livingIds().includes(id) && !ps.includes(id);
+  const rest = [...new Set(t.shortlist || [])].filter(ok);
+  if (rest.length) return rest;
+  const any = (t.candidates || []).filter(ok);
+  return any.length ? any : (t.candidates || []).filter(id => id !== recruit && livingIds().includes(id));
 }
 async function pickVictim(id){
   const t = turretState(); if (!t) return;
@@ -6473,7 +6480,7 @@ async function setPower(id, data){
   await db.doc("powers/"+id).set(data);
 }
 /* ---------- Public shields, won in challenges ---------- */
-// Everyone sees them on the wall, and the Traitors can't pick that player for a murder (or a recruit) while it lasts.
+// Everyone sees them on the wall, and the Traitors can't pick that player for a murder while it lasts (recruiting them is still allowed).
 // Like a shield from the vote, it runs out at the end of the next breakfast.
 const pshieldList = () => (gameState().pshields || []);
 const hasPublicShield = id => pshieldList().some(x => x.id === id) && livingIds().includes(id);
@@ -6536,7 +6543,7 @@ function renderPowers(force){
       <p style="margin:0;max-width:60ch;margin-inline:auto">You're playing blind, so you can't see who holds a shield, the Dagger or Immunity. Tap a player to give them a shield they've won.</p>
       <div class="choices">${living.map(id => `<button class="choice" type="button" data-blindgive="shield" data-id="${escapeHtml(id)}">${portraitThumb(id)}<span>${escapeHtml(nameOf(id))}</span></button>`).join("")}</div>
       <h3 style="margin-top:12px">Challenge shield</h3>
-      <p style="margin:0;max-width:60ch;margin-inline:auto">For a challenge winner. Everyone sees it on the wall, and the Traitors can't choose that player tonight. It lasts until the end of the next breakfast.</p>
+      <p style="margin:0;max-width:60ch;margin-inline:auto">For a challenge winner. Everyone sees it on the wall, and the Traitors can't murder that player tonight (they can still recruit them). It lasts until the end of the next breakfast.</p>
       <p class="muted" style="margin:0">${publicShieldIds().length ? `Publicly shielded now: ${namesList(publicShieldIds())}.` : "Nobody holds a challenge shield."} Tap a player to give or take one away.</p>
       <div class="choices">${living.map(id => `<button class="choice" type="button" data-pshield="${escapeHtml(id)}" aria-pressed="${hasPublicShield(id)}">${portraitThumb(id)}<span>${escapeHtml(nameOf(id))}${hasPublicShield(id) ? " · shielded" : ""}</span></button>`).join("")}</div>
       ${smallParty() ? "" : `<h3 style="margin-top:12px">The Dagger</h3><p style="margin:0;max-width:60ch;margin-inline:auto">Tap a player to give them the Dagger. Only one player can hold it, so anyone else's is taken away.</p>
@@ -6554,7 +6561,7 @@ function renderPowers(force){
     <p class="muted" style="margin:0">${holders.length ? `Shielded now: ${namesList(holders)}.` : "Nobody holds a shield."} Tap a player to give or take away a shield.</p>
     <div class="choices">${living.map(id => `<button class="choice" type="button" data-shield="${escapeHtml(id)}" aria-pressed="${hasShield(id)}">${portraitThumb(id)}<span>${escapeHtml(nameOf(id))}${hasShield(id) ? " · shielded" : ""}</span></button>`).join("")}</div>
     <h3 style="margin-top:12px">Challenge shield</h3>
-      <p style="margin:0;max-width:60ch;margin-inline:auto">For a challenge winner. Everyone sees it on the wall, and the Traitors can't choose that player tonight. It lasts until the end of the next breakfast.</p>
+      <p style="margin:0;max-width:60ch;margin-inline:auto">For a challenge winner. Everyone sees it on the wall, and the Traitors can't murder that player tonight (they can still recruit them). It lasts until the end of the next breakfast.</p>
       <p class="muted" style="margin:0">${publicShieldIds().length ? `Publicly shielded now: ${namesList(publicShieldIds())}.` : "Nobody holds a challenge shield."} Tap a player to give or take one away.</p>
       <div class="choices">${living.map(id => `<button class="choice" type="button" data-pshield="${escapeHtml(id)}" aria-pressed="${hasPublicShield(id)}">${portraitThumb(id)}<span>${escapeHtml(nameOf(id))}${hasPublicShield(id) ? " · shielded" : ""}</span></button>`).join("")}</div>
     ${smallParty() ? "" : `<h3 style="margin-top:12px">The Dagger</h3>
