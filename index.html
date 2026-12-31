@@ -3177,7 +3177,9 @@ function renderWall(){
       tag.textContent = tagText;
       card.appendChild(tag);
     }
-    if (host && gameState().started && hasShield(p.id) && !blindHost()){
+    if (gameState().started && !s && hasPublicShield(p.id)){
+      const sh = document.createElement("span"); sh.className = "role-tag shield"; sh.textContent = "SHIELDED"; sh.title = "Won a shield in a challenge: can't be murdered tonight"; card.appendChild(sh);
+    } else if (host && gameState().started && hasShield(p.id) && !blindHost()){
       const sh = document.createElement("span"); sh.className = "role-tag shield"; sh.textContent = "SHIELD"; card.appendChild(sh);
     }
     if (host && gameState().started && hasDagger(p.id) && !blindHost()){
@@ -4486,7 +4488,7 @@ async function startDoubleMurder(){
   if (poisonBlocked()) return;
   if (turretOrMurderBusy() || voteBusy()) return;
   const R = roleMap(), living = livingIds();
-  const traitors = living.filter(id => R[id] === "traitor"), candidates = living.filter(id => R[id] === "faithful");
+  const traitors = living.filter(id => R[id] === "traitor"), candidates = notShielded(living.filter(id => R[id] === "faithful"));
   if (!traitors.length || candidates.length < 2){ blindToast("There aren't enough Faithful left for a double murder", "A double murder can't be used right now"); return; }
   const k = traitors.length, F = candidates.length;
   // Two shortlists every time, so the groups never give the Traitor count away. The chooser murders one from each.
@@ -4565,7 +4567,7 @@ async function startBetrayal(){
   await endSecret(null, "betrayal").catch(()=>{});
   if (betrayalUsed() || betrayalBlock() || turretOrMurderBusy() || voteBusy()) return;
   const R = roleMap(), living = livingIds();
-  const traitors = living.filter(id => R[id] === "traitor"), candidates = living.filter(id => R[id] === "faithful");
+  const traitors = living.filter(id => R[id] === "traitor"), candidates = notShielded(living.filter(id => R[id] === "faithful"));
   trialPicks = {};
   try {
     await putBetrayal({ used: true, at: Date.now(), traitors, armed: false, noMurder: smallParty() });
@@ -4735,7 +4737,7 @@ async function startPlainSight(minutes, taskIndex){
   // and then the other Traitors learn who they are.
   const sec = secretActive();
   const traitors = living.filter(id => R[id] === "traitor" && id !== sec);
-  const candidates = living.filter(id => R[id] === "faithful" || id === sec);
+  const candidates = notShielded(living.filter(id => R[id] === "faithful" || id === sec));
   if (!traitors.length){ blindToast("There are no Traitors left in the game", "The Turret can't be used right now"); return; }
   if (!candidates.length){ toast("There are no Faithful left to murder"); return; }
   const now = Date.now();
@@ -4771,6 +4773,7 @@ async function startTurret(){
   }
   if (!traitors.length){ blindToast("There are no Traitors left in the game", "The Turret can't be used right now"); return; }
   if (!candidates.length){ toast("There are no Faithful left to murder"); return; }
+  candidates = notShielded(candidates);
   const rule = recruitRule();
   const mode = rule === "forced" ? "recruit" : rule === "optional" ? "pending" : "murder";
   if (mode !== "murder") await endSecret(null, "recruit").catch(()=>{});   // a recruitment brings the Traitors together
@@ -4786,7 +4789,7 @@ async function startTurret(){
   } catch(_){ toast("The Turret couldn't open. Try again."); }
 }
 // Who may be named on a shortlist: on a death list, anyone still in (Traitors too); otherwise the Faithful.
-const nomPool = t => t.special === "deathlist" ? livingIds() : t.candidates;
+const nomPool = t => t.special === "deathlist" ? notShielded(livingIds()) : t.candidates;
 function nominationsOf(t){
   const P = picksMap(), out = [], pool = nomPool(t);
   shortlistersOf(t).forEach(id => { const p = P[id]; if (pickFor(t, p)) (p.noms || []).forEach(n => { if (pool.includes(n) && !out.includes(n)) out.push(n); }); });
@@ -4929,13 +4932,13 @@ async function startSpecialNight(kind){
   if (turretOrMurderBusy() || voteBusy()) return;
   const R = roleMap(), living = livingIds();
   const traitors = living.filter(id => R[id] === "traitor");
-  let candidates = living.filter(id => R[id] === "faithful");
+  let candidates = notShielded(living.filter(id => R[id] === "faithful"));
   if (!traitors.length || !candidates.length){ blindToast("There's nobody the Traitors can murder right now", "That can't be used right now"); return; }
   let marked = null;
   if (kind === "marked"){
     const m = markedIds();
     if (m.length < MARKED_MIN){ blindToast("The Marked needs at least 3 Faithful who got votes at the last Round Table", "That can't be used right now"); return; }
-    candidates = m; marked = m;
+    candidates = notShielded(m); marked = m;
   }
   trialPicks = {};
   try {
@@ -6469,7 +6472,25 @@ async function setPower(id, data){
   if (isTrial()){ trialGame.powers = trialGame.powers || {}; trialGame.powers[id] = data; saveTrial(); renderWall(); return; }
   await db.doc("powers/"+id).set(data);
 }
+/* ---------- Public shields, won in challenges ---------- */
+// Everyone sees them on the wall, and the Traitors can't pick that player for a murder (or a recruit) while it lasts.
+// Like a shield from the vote, it runs out at the end of the next breakfast.
+const pshieldList = () => (gameState().pshields || []);
+const hasPublicShield = id => pshieldList().some(x => x.id === id) && livingIds().includes(id);
+const publicShieldIds = () => pshieldList().map(x => x.id).filter(id => livingIds().includes(id));
+// The Traitors' choices with publicly shielded players taken out (all of them, if that would leave nobody).
+const notShielded = ids => { const out = ids.filter(id => !hasPublicShield(id)); return out.length ? out : ids; };
+async function setPublicShields(list){
+  if (isTrial()){ trialGame.pshields = list; saveTrial(); renderWall(); }
+  else await db.doc("game/state").set({ pshields: list }, { merge: true });
+}
+async function togglePublicShield(id){
+  const L = pshieldList();
+  await setPublicShields(L.some(x => x.id === id) ? L.filter(x => x.id !== id) : L.concat([{ id, at: Date.now() }]));
+}
+async function expirePublicShields(before){ const L = pshieldList(), keep = L.filter(x => (x.at || 0) >= before); if (keep.length !== L.length) await setPublicShields(keep); }
 async function expireShields(before){
+  await expirePublicShields(before).catch(()=>{});
   const P = powersMap();
   await Promise.all(Object.keys(P).filter(id => P[id].shield && (P[id].grantedAt || 0) < before)
     .map(id => setPower(id, { ...P[id], shield: false, expired: true })));
@@ -6505,7 +6526,7 @@ function renderPowers(force){
   if (!(isHostView() && powersOpen && gameState().started)){ stage.hidden = true; powersKey = ""; return; }
   stage.hidden = false;
   const living = livingIds(), P = powersMap();
-  const key = JSON.stringify([living, P, ghostModeOn(), ghostMeta(), ghostIds(), smallParty(), betrayalState(), rvoteState(), rvoteLive() ? rvoteTally().inCount : null]);
+  const key = JSON.stringify([living, P, pshieldList(), ghostModeOn(), ghostMeta(), ghostIds(), smallParty(), betrayalState(), rvoteState(), rvoteLive() ? rvoteTally().inCount : null]);
   if (key === powersKey && !force) return;
   powersKey = key;
   const holders = living.filter(hasShield), bl = blindHost();
@@ -6514,6 +6535,10 @@ function renderPowers(force){
     stage.innerHTML = `<span class="kicker">Powers</span><h3>The shield</h3>
       <p style="margin:0;max-width:60ch;margin-inline:auto">You're playing blind, so you can't see who holds a shield, the Dagger or Immunity. Tap a player to give them a shield they've won.</p>
       <div class="choices">${living.map(id => `<button class="choice" type="button" data-blindgive="shield" data-id="${escapeHtml(id)}">${portraitThumb(id)}<span>${escapeHtml(nameOf(id))}</span></button>`).join("")}</div>
+      <h3 style="margin-top:12px">Challenge shield</h3>
+      <p style="margin:0;max-width:60ch;margin-inline:auto">For a challenge winner. Everyone sees it on the wall, and the Traitors can't choose that player tonight. It lasts until the end of the next breakfast.</p>
+      <p class="muted" style="margin:0">${publicShieldIds().length ? `Publicly shielded now: ${namesList(publicShieldIds())}.` : "Nobody holds a challenge shield."} Tap a player to give or take one away.</p>
+      <div class="choices">${living.map(id => `<button class="choice" type="button" data-pshield="${escapeHtml(id)}" aria-pressed="${hasPublicShield(id)}">${portraitThumb(id)}<span>${escapeHtml(nameOf(id))}${hasPublicShield(id) ? " · shielded" : ""}</span></button>`).join("")}</div>
       ${smallParty() ? "" : `<h3 style="margin-top:12px">The Dagger</h3><p style="margin:0;max-width:60ch;margin-inline:auto">Tap a player to give them the Dagger. Only one player can hold it, so anyone else's is taken away.</p>
       <div class="choices">${living.map(id => `<button class="choice" type="button" data-blindgive="dagger" data-id="${escapeHtml(id)}">${portraitThumb(id)}<span>${escapeHtml(nameOf(id))}</span></button>`).join("")}</div>`}
       ${gameState().started && reviveOff() ? `<h3 style="margin-top:12px" id="reviveSection">Revive</h3><p class="muted" style="margin:0">The revive is off for this game.</p>` : gameState().started ? `<h3 style="margin-top:12px" id="reviveSection">Revive</h3>
@@ -6528,6 +6553,10 @@ function renderPowers(force){
     <p style="margin:0;max-width:60ch;margin-inline:auto">A shielded player can't be murdered. If the Traitors pick them, nobody dies that night. Only the holder is told they have it, and it lasts until the end of the next breakfast.</p>
     <p class="muted" style="margin:0">${holders.length ? `Shielded now: ${namesList(holders)}.` : "Nobody holds a shield."} Tap a player to give or take away a shield.</p>
     <div class="choices">${living.map(id => `<button class="choice" type="button" data-shield="${escapeHtml(id)}" aria-pressed="${hasShield(id)}">${portraitThumb(id)}<span>${escapeHtml(nameOf(id))}${hasShield(id) ? " · shielded" : ""}</span></button>`).join("")}</div>
+    <h3 style="margin-top:12px">Challenge shield</h3>
+      <p style="margin:0;max-width:60ch;margin-inline:auto">For a challenge winner. Everyone sees it on the wall, and the Traitors can't choose that player tonight. It lasts until the end of the next breakfast.</p>
+      <p class="muted" style="margin:0">${publicShieldIds().length ? `Publicly shielded now: ${namesList(publicShieldIds())}.` : "Nobody holds a challenge shield."} Tap a player to give or take one away.</p>
+      <div class="choices">${living.map(id => `<button class="choice" type="button" data-pshield="${escapeHtml(id)}" aria-pressed="${hasPublicShield(id)}">${portraitThumb(id)}<span>${escapeHtml(nameOf(id))}${hasPublicShield(id) ? " · shielded" : ""}</span></button>`).join("")}</div>
     ${smallParty() ? "" : `<h3 style="margin-top:12px">The Dagger</h3>
     <p style="margin:0;max-width:60ch;margin-inline:auto">The holder can make their vote count twice in one banishment vote of their choice. It's used up once drawn, can't be used in murder votes or the Fire Pit, and expires after ${DAGGER_VOTES} banishment votes. Only one player can hold it.</p>
     <p class="muted" style="margin:0">${living.filter(hasDagger).length ? `Held by ${namesList(living.filter(hasDagger))} (${DAGGER_VOTES - ((P[living.filter(hasDagger)[0]] || {}).daggerSeen || 0)} votes left).` : "Nobody holds the Dagger."} Tap a player to give or take it.</p>
@@ -6548,6 +6577,8 @@ function renderPowers(force){
 let pendingRevive = null;
 $("powersStage").addEventListener("click", async e => {
   if (e.target.closest("[data-powers='close']")){ powersOpen = false; pendingRevive = null; renderWall(); return; }
+  const psb = e.target.closest("[data-pshield]");
+  if (psb){ const id = psb.dataset.pshield, had = hasPublicShield(id); await togglePublicShield(id); toast(had ? `${nameOf(id)}'s challenge shield was taken away` : `${nameOf(id)} has a challenge shield`); renderPowers(true); return; }
   const rv = e.target.closest("[data-revive]");
   if (rv){ pendingRevive = rv.dataset.revive; renderPowers(true); return; }
   if (e.target.closest("[data-powers='revive-no']")){ pendingRevive = null; renderPowers(true); return; }
@@ -6939,7 +6970,7 @@ async function chainAutomation(){
 async function chainToTraitors(){
   const c = chainState(); if (!c || c.phase !== "ready") return;
   const R = roleMap();
-  const shortlist = c.remaining.filter(id => R[id] === "faithful");
+  const shortlist = notShielded(c.remaining.filter(id => R[id] === "faithful"));
   const traitors = livingIds().filter(id => R[id] === "traitor");
   if (!traitors.length){ blindToast("There are no Traitors left in the game", "The Turret can't be used right now"); return; }
   if (!shortlist.length){ blindToast("Every unsafe player is a Traitor, so nobody can be murdered", "The Traitors can't murder anyone tonight"); return; }
