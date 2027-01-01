@@ -6555,6 +6555,7 @@ async function setPublicShields(list){
 }
 async function togglePublicShield(id){
   const L = pshieldList();
+  if (!L.some(x => x.id === id)) logEvent({ type: "pshield", id }).catch(()=>{});
   await setPublicShields(L.some(x => x.id === id) ? L.filter(x => x.id !== id) : L.concat([{ id, at: Date.now() }]));
 }
 async function expirePublicShields(before){ const L = pshieldList(), keep = L.filter(x => (x.at || 0) >= before); if (keep.length !== L.length) await setPublicShields(keep); }
@@ -6606,6 +6607,8 @@ function renderPowers(force){
       <div class="choices">${living.map(id => `<button class="choice" type="button" data-blindgive="shield" data-id="${escapeHtml(id)}">${portraitThumb(id)}<span>${escapeHtml(nameOf(id))}</span></button>`).join("")}</div>
       <h3 style="margin-top:12px">Challenge shield</h3>
       <p style="margin:0;max-width:60ch;margin-inline:auto">For a challenge winner. Everyone sees it on the wall, and the Traitors can't murder that player tonight (they can still recruit them). It lasts until the end of the next breakfast.</p>
+      <div class="acts" style="justify-content:center"><button class="btn small" type="button" data-challenge="start">Challenge begins</button><button class="btn small" type="button" data-challenge="end">Challenge over</button></div>
+      <p class="muted" style="margin:0;font-size:.9rem">Tap these as a challenge starts and ends. They go in the filming timeline, so its footage is easy to find.</p>
       <p class="muted" style="margin:0">${publicShieldIds().length ? `Publicly shielded now: ${namesList(publicShieldIds())}.` : "Nobody holds a challenge shield."} Tap a player to give or take one away.</p>
       <div class="choices">${living.map(id => `<button class="choice" type="button" data-pshield="${escapeHtml(id)}" aria-pressed="${hasPublicShield(id)}">${portraitThumb(id)}<span>${escapeHtml(nameOf(id))}${hasPublicShield(id) ? " · shielded" : ""}</span></button>`).join("")}</div>
       ${smallParty() ? "" : `<h3 style="margin-top:12px">The Dagger</h3><p style="margin:0;max-width:60ch;margin-inline:auto">Tap a player to give them the Dagger. Only one player can hold it, so anyone else's is taken away.</p>
@@ -6624,6 +6627,8 @@ function renderPowers(force){
     <div class="choices">${living.map(id => `<button class="choice" type="button" data-shield="${escapeHtml(id)}" aria-pressed="${hasShield(id)}">${portraitThumb(id)}<span>${escapeHtml(nameOf(id))}${hasShield(id) ? " · shielded" : ""}</span></button>`).join("")}</div>
     <h3 style="margin-top:12px">Challenge shield</h3>
       <p style="margin:0;max-width:60ch;margin-inline:auto">For a challenge winner. Everyone sees it on the wall, and the Traitors can't murder that player tonight (they can still recruit them). It lasts until the end of the next breakfast.</p>
+      <div class="acts" style="justify-content:center"><button class="btn small" type="button" data-challenge="start">Challenge begins</button><button class="btn small" type="button" data-challenge="end">Challenge over</button></div>
+      <p class="muted" style="margin:0;font-size:.9rem">Tap these as a challenge starts and ends. They go in the filming timeline, so its footage is easy to find.</p>
       <p class="muted" style="margin:0">${publicShieldIds().length ? `Publicly shielded now: ${namesList(publicShieldIds())}.` : "Nobody holds a challenge shield."} Tap a player to give or take one away.</p>
       <div class="choices">${living.map(id => `<button class="choice" type="button" data-pshield="${escapeHtml(id)}" aria-pressed="${hasPublicShield(id)}">${portraitThumb(id)}<span>${escapeHtml(nameOf(id))}${hasPublicShield(id) ? " · shielded" : ""}</span></button>`).join("")}</div>
     ${smallParty() ? "" : `<h3 style="margin-top:12px">The Dagger</h3>
@@ -6646,6 +6651,8 @@ function renderPowers(force){
 let pendingRevive = null;
 $("powersStage").addEventListener("click", async e => {
   if (e.target.closest("[data-powers='close']")){ powersOpen = false; pendingRevive = null; renderWall(); return; }
+  const chb = e.target.closest("[data-challenge]");
+  if (chb){ const w = chb.dataset.challenge; await logEvent({ type: "challenge", what: w }).catch(()=>{}); toast(w === "end" ? `Challenge over · ${new Date().toLocaleTimeString()}` : `Challenge begins · ${new Date().toLocaleTimeString()}`); return; }
   const psb = e.target.closest("[data-pshield]");
   if (psb){ const id = psb.dataset.pshield, had = hasPublicShield(id); await togglePublicShield(id); toast(had ? `${nameOf(id)}'s challenge shield was taken away` : `${nameOf(id)} has a challenge shield`); renderPowers(true); return; }
   const rv = e.target.closest("[data-revive]");
@@ -8558,8 +8565,13 @@ async function filmWatch(){
   const sv = svoteState(); if (sv && sv.startedAt) await filmCue(`svote:${sv.startedAt}`, "Shield vote opened");
   const c = chainState(); if (c && c.phase && c.phase !== "closed") await filmCue(`chain:${c.round || 0}`, "The Safety Chain began");
   const t = turretState(); if (t && t.round != null && t.phase !== "closed"){ const sp = t.special || (t.mode !== "murder" ? t.mode : ""); await filmCue(`turret:${t.round}:${t.mode || ""}`, `Night ${t.round} began` + (sp ? ` (${sp})` : "")); }
-  const m = murderState(); if (m && m.startedAt) await filmCue(`breakfast:${m.startedAt}`, "Breakfast began");
-  const f = fireState(); if (f && f.phase) await filmCue(`fire:${f.phase}:${f.round || ""}${f.awardsBoard ? ":board" : ""}`, f.awardsBoard ? "Winners and awards board shown" : f.awardMode ? "Awards began" : `Fire Pit: ${f.phase}`);
+  const m = murderState(); if (m && m.startedAt && murderActive()) await filmCue(`breakfast:${m.startedAt}`, "Breakfast began");
+  const f = fireState();
+  if (f && f.phase && f.phase !== "closed"){
+    await filmCue(`fire:start:${f.startedAt || f.round || ""}`, "The Fire Pit began");
+    if (f.awardMode) await filmCue(`fire:awards:${f.startedAt || ""}`, "Awards began");
+    if (f.awardsBoard) await filmCue(`fire:board:${f.startedAt || ""}`, "Winners and awards board shown");
+  }
   const r = rvoteState(); if (r && r.open) await filmCue(`rvote:${r.game || ""}:${r.round || r.openedAt || ""}`, "Revive vote opened");
 }
 async function filmMark(kind){
@@ -8574,9 +8586,11 @@ function timelineRows(){
   const desc = e => {
     if (e.type === "cue") return [e.what, ""];
     if (e.type === "clap") return ["CLAP (camera sync)", ""];
+    if (e.type === "challenge") return [e.what === "end" ? "Challenge over" : "Challenge began", e.name || ""];
+    if (e.type === "pshield") return ["Challenge shield", `${N(e.id)} won a shield`];
     if (e.type === "mark") return ["★ MARKED MOMENT", ""];
-    if (e.type === "vote"){ const o = e.outcome || {}, what = e.endgame ? "Endgame vote" : e.revote ? "Revote" : "Round Table vote";
-      return ["Vote ended", o.type === "banish" ? `${what}: ${N(o.id)} banished (${o.votes} votes)` : o.type === "tie" ? `${what}: tie between ${Ns(o.ids)}` : o.type === "showdown" ? `${what}: showdown, ${Ns(o.ids)}` : o.type === "deadlock" ? `${what}: deadlock` : `${what}: no one banished`]; }
+    if (e.type === "vote"){ const o = e.outcome || {}, what = e.endgame ? "Endgame vote" : e.revote ? "Revote" : e.double ? "Double banishment vote" : "Round Table vote";
+      return ["Vote ended", o.type === "double" ? `${what}: ${Ns(o.ids)} banished` : o.type === "banish" ? `${what}: ${N(o.id)} banished${o.votes ? ` (${o.votes} vote${o.votes === 1 ? "" : "s"})` : ""}` : o.type === "tie" ? `${what}: tie between ${Ns(o.ids)}` : o.type === "showdown" ? `${what}: showdown, ${Ns(o.ids)}` : o.type === "deadlock" ? `${what}: deadlock` : `${what}: no one banished`]; }
     if (e.type === "elim") return ["Out", `${N(e.id)} ${e.state}${e.role ? ` (${e.role})` : ""}`];
     if (e.type === "night"){ const k = e.kind, who = e.id ? N(e.id) : "";
       return ["Breakfast reveal", k === "murder" ? `${who} was murdered` : k === "recruit" ? `${who} was recruited` : k === "shielded" ? `A shield saved ${who}` : k === "antidote" ? `${N(e.pvictim)} survived the poison` : k === "secretHit" ? `${who} was hit by the Secret Traitor` : "No one was murdered"]; }
