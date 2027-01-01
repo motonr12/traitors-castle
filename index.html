@@ -160,6 +160,9 @@ button,input{font:inherit}
 .empty p{max-width:44ch;margin:8px auto 0}
 .bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;margin-top:24px}
 .panel{margin-top:48px;padding:24px;border:1px solid var(--brass-dim);background:var(--stone-2);display:flex;flex-direction:column;gap:16px}
+.mark-btn{min-height:56px;padding:12px 22px;font-size:1.05rem;letter-spacing:.08em;border:2px solid var(--brass);color:var(--brass);background:rgba(201,164,92,.08);width:100%;max-width:380px;justify-content:center}
+.mark-btn span{font-size:1.3rem;margin-right:6px}
+.mark-btn:active,.mark-btn.flash{background:var(--brass);color:#14110c}
 .ht-sec{border-top:1px solid var(--brass-dim);padding-top:14px}
 .ht-sec > summary{cursor:pointer;list-style:none;display:flex;align-items:center;justify-content:space-between;gap:12px;font-family:var(--font-display);font-size:1.1rem;letter-spacing:.06em;color:var(--brass);padding:2px 0}
 .ht-sec > summary::-webkit-details-marker{display:none}
@@ -5510,7 +5513,7 @@ function oddsHtml(){
     ` <span class="muted">(${d > 0 ? "up" : "down"} from ${c.prev}%)</span>`;
   return `<span class="recommend"><span class="kicker">Traitors' chances</span> <b>${c.pct}%</b>${trend}</span>`;
 }
-function recommendHtml(){ return secretNoteHtml() + confHostHtml() + oddsHtml() + recommendHtml_() + (gameState().started ? `<div class="acts" style="margin-top:6px"><button class="link" type="button" data-film="mark">Mark a moment for the video</button></div>` : ""); }
+function recommendHtml(){ return secretNoteHtml() + confHostHtml() + oddsHtml() + recommendHtml_() + (gameState().started ? `<div class="acts" style="margin-top:10px"><button class="btn mark-btn" type="button" data-film="mark"><span aria-hidden="true">★</span> Mark a moment for the video</button></div>` : ""); }
 function recommendHtml_(){
   const r = recommendNext(); if (!r) return "";
   if (blindHost()){
@@ -8598,7 +8601,7 @@ function downloadTimeline(){
 function filmToolsHtml(){
   const on = !!gameState().started;
   return `    <p class="muted" style="margin:0">Filming the game? Clap once on camera and tap Clap at the same moment, so the timeline lines up with your footage. Tap Mark a moment whenever something worth keeping happens. Download the timeline (a plain text file) when the game's over, along with the confessions from the confessional's reel.</p>
-    <div class="acts"><button class="btn small" type="button" data-film="clap" ${on ? "" : "disabled"}>Clap</button><button class="btn small" type="button" data-film="mark" ${on ? "" : "disabled"}>Mark a moment</button><button class="btn small" type="button" data-film="timeline">Download the timeline</button></div>`;
+    <div class="acts"><button class="btn small" type="button" data-film="clap" ${on ? "" : "disabled"}>Clap</button><button class="btn mark-btn" type="button" data-film="mark" ${on ? "" : "disabled"}><span aria-hidden="true">★</span> Mark a moment</button><button class="btn small" type="button" data-film="timeline">Download the timeline</button></div>`;
 }
 // The host's table: each section folds away, remembered on this device. Upcoming game and confessional mode go once a game starts.
 function hostSections(){
@@ -8615,7 +8618,7 @@ function renderFilmTools(){ const el = $("filmTools"); if (!el) return; const h 
 document.addEventListener("click", e => {
   const b = e.target.closest("[data-film]"); if (!b) return;
   const a = b.dataset.film;
-  if (a === "timeline") downloadTimeline(); else filmMark(a);
+  if (a === "timeline") downloadTimeline(); else { filmMark(a); if (a === "mark"){ b.classList.add("flash"); setTimeout(() => b.classList.remove("flash"), 600); } }
 });
 
 /* the host's switch and status */
